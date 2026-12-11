@@ -1,0 +1,5 @@
+# Replace with your domain pointing to the EC2 Elastic IP
+labs-api.example.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:4100
+}

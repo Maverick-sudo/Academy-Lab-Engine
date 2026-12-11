@@ -1,0 +1,32 @@
+#cloud-config
+# AWS EC2 Ubuntu 24.04 LTS bootstrap for Academy-Lab-Engine (Phase 4A)
+# Launch on t3.medium / c7i.large with IMDSv2 required & hop-limit=1!
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - ufw
+  - docker.io
+  - caddy
+
+runcmd:
+  # Install Node.js 20 LTS + pnpm
+  - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+  - apt-get install -y nodejs
+  - corepack enable
+  - corepack prepare pnpm@10.28.2 --activate
+
+  # Create dedicated unprivileged service user in docker group
+  - useradd -r -m -s /bin/bash academy-lab || true
+  - usermod -aG docker academy-lab
+  - systemctl enable --now docker
+
+  # Firewall: SSH (22), HTTP (80), HTTPS (443) only; port 4100 stays localhost-only behind Caddy
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw --force enable

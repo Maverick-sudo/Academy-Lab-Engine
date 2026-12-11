@@ -1,0 +1,20 @@
+[Unit]
+Description=Academy Lab Engine (Stage 4A Disposable Linux Sandboxes)
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=academy-lab
+WorkingDirectory=/opt/academy-lab-engine
+EnvironmentFile=/opt/academy-lab-engine/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/academy-lab-engine/dist/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/academy-lab-engine
+
+[Install]
+WantedBy=multi-user.target

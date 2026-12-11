@@ -1,0 +1,25 @@
+{
+  "id": "linux-networking-basics",
+  "title": "Linux Interface & Routing Diagnostics",
+  "description": "Inspect loopback interfaces, verify non-root sandbox isolation, and capture interface state into a workspace report.",
+  "category": "networking",
+  "difficulty": "Beginner",
+  "estimatedMinutes": 20,
+  "setupCommands": [
+    "printf '# Academy Linux Networking Lab\\nTask 1: Save `ip addr` output to ~/workspace/interfaces.txt\\nTask 2: Create ~/workspace/summary.txt containing the loopback CIDR 127.0.0.1/8\\n' > /home/learner/workspace/README.txt"
+  ],
+  "checkpoints": [
+    {
+      "id": "save-ip-addr",
+      "title": "Capture interface list",
+      "description": "Save the output of `ip addr` to ~/workspace/interfaces.txt",
+      "checkCommand": "test -s /home/learner/workspace/interfaces.txt && grep -q '127.0.0.1' /home/learner/workspace/interfaces.txt"
+    },
+    {
+      "id": "record-loopback-cidr",
+      "title": "Identify loopback CIDR",
+      "description": "Write 127.0.0.1/8 into ~/workspace/summary.txt",
+      "checkCommand": "grep -q '127.0.0.1/8' /home/learner/workspace/summary.txt"
+    }
+  ]
+}

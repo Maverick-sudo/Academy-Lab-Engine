@@ -1,0 +1,26 @@
+{
+  "id": "linux-service-troubleshooting",
+  "title": "Linux Process, Permissions & Log Troubleshooting",
+  "description": "Investigate a broken service configuration file, fix its port setting, and verify the patched config.",
+  "category": "linux",
+  "difficulty": "Beginner",
+  "estimatedMinutes": 25,
+  "setupCommands": [
+    "printf 'SERVICE_NAME=academy-web\\nLISTEN_PORT=99999\\nLOG_LEVEL=debug\\n' > /home/learner/workspace/service.conf",
+    "printf '[ERROR] Failed to bind port 99999: port out of range (expected 8080)\\n' > /home/learner/workspace/service.log"
+  ],
+  "checkpoints": [
+    {
+      "id": "fix-service-port",
+      "title": "Fix invalid listen port",
+      "description": "Inspect ~/workspace/service.log and update LISTEN_PORT=8080 in ~/workspace/service.conf",
+      "checkCommand": "grep -q '^LISTEN_PORT=8080$' /home/learner/workspace/service.conf"
+    },
+    {
+      "id": "write-postmortem",
+      "title": "Record root cause",
+      "description": "Create ~/workspace/root-cause.txt noting the invalid port",
+      "checkCommand": "test -s /home/learner/workspace/root-cause.txt && grep -qi 'port' /home/learner/workspace/root-cause.txt"
+    }
+  ]
+}
