@@ -43,13 +43,27 @@ async function main() {
     const capRes = await runtime.execCommand(containerId, "grep '^CapEff:' /proc/self/status | awk '{print $2}'")
     checks.push({ name: 'caps-dropped', pass: capRes.output === '0000000000000000', detail: `CapEff=${capRes.output}` })
 
-    // 4. Egress blocked (public internet)
-    const netRes = await runtime.execCommand(containerId, 'curl -sS --max-time 2 http://1.1.1.1 2>&1')
-    checks.push({ name: 'egress-internet-blocked', pass: netRes.exitCode !== 0, detail: netRes.output.slice(0, 80) })
+    // 4. Egress blocked (public internet) via Python urllib (never relies on curl existing)
+    const netRes = await runtime.execCommand(
+      containerId,
+      `python3 -c "import urllib.request; urllib.request.urlopen('http://1.1.1.1', timeout=2)" 2>&1`
+    )
+    checks.push({
+      name: 'egress-internet-blocked',
+      pass: netRes.exitCode !== 0 && !netRes.output.includes('command not found'),
+      detail: netRes.output.split('\n').slice(-1)[0].slice(0, 90),
+    })
 
-    // 5. AWS IMDS metadata endpoint blocked
-    const imdsRes = await runtime.execCommand(containerId, 'curl -sS --max-time 2 http://169.254.169.254/latest/meta-data/ 2>&1')
-    checks.push({ name: 'egress-imds-blocked', pass: imdsRes.exitCode !== 0, detail: imdsRes.output.slice(0, 80) })
+    // 5. AWS IMDS metadata endpoint blocked via Python urllib
+    const imdsRes = await runtime.execCommand(
+      containerId,
+      `python3 -c "import urllib.request; urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)" 2>&1`
+    )
+    checks.push({
+      name: 'egress-imds-blocked',
+      pass: imdsRes.exitCode !== 0 && !imdsRes.output.includes('command not found'),
+      detail: imdsRes.output.split('\n').slice(-1)[0].slice(0, 90),
+    })
   } finally {
     await runtime.destroy(containerId)
   }
