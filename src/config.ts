@@ -36,6 +36,11 @@ export function loadConfig(): EngineConfig {
     .map((s) => s.trim())
     .filter(Boolean)
 
+  const networkMode = process.env.LAB_NETWORK_MODE || 'none'
+  if (isProd && networkMode !== 'none' && process.env.ALLOW_NON_ISOLATED_NETWORK !== 'true') {
+    throw new Error('LAB_NETWORK_MODE must be "none" in production unless ALLOW_NON_ISOLATED_NETWORK=true.')
+  }
+
   return {
     port: parseIntEnv('PORT', 4100, 1),
     host: process.env.HOST || '127.0.0.1',
@@ -49,6 +54,6 @@ export function loadConfig(): EngineConfig {
     memoryLimit: process.env.LAB_MEMORY_LIMIT || '256m',
     cpuLimit: process.env.LAB_CPU_LIMIT || '0.5',
     pidsLimit: parseIntEnv('LAB_PIDS_LIMIT', 64, 16),
-    networkMode: process.env.LAB_NETWORK_MODE || 'none',
+    networkMode,
   }
 }

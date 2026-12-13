@@ -75,7 +75,7 @@ export class SessionManager {
     const userActive = active.filter((s) => s.userId === userId)
     if (userActive.length >= this.config.maxSessionsPerUser) {
       throw new SessionQuotaError(
-        `You already have an active lab session (${userActive[0].id}). Destroy it before starting another.`,
+        'You already have an active lab session. Destroy it before starting another.',
         429
       )
     }
