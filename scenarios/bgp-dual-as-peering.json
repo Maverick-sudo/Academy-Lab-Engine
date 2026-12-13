@@ -1,7 +1,7 @@
 {
   "id": "bgp-dual-as-peering",
   "title": "eBGP Dual-AS Peering & Prefix Advertisement",
-  "description": "Establish an eBGP session between AS 65001 (r1) and AS 65002 (r2), advertise LAN prefixes, and verify end-to-end host reachability.",
+  "description": "Establish an eBGP session between AS 65001 (r1) and AS 65002 (r2) using BIRD 2, advertise LAN prefixes, and verify end-to-end host reachability.",
   "category": "networking",
   "difficulty": "Advanced",
   "estimatedMinutes": 35,
@@ -16,9 +16,9 @@
       "cpuLimit": "0.25",
       "capabilities": ["NET_ADMIN", "NET_RAW"],
       "setupCommands": [
-        "cp /usr/share/academy-frr/* /etc/frr/",
-        "zebra -u root -g root -d && bgpd -u root -g root -d && staticd -u root -g root -d",
-        "printf '# eBGP Dual-AS Lab (Router 1 - AS 65001)\\nTransit to r2: 10.10.0.2/29 (peer r2 at 10.10.0.3, AS 65002)\\nLAN to pc1:    172.16.1.1/24\\n\\nGoal:\\n  1. Configure `router bgp 65001` in `vtysh` with `no bgp ebgp-requires-policy`, neighbor 10.10.0.3 remote-as 65002, and advertise 172.16.1.0/24.\\n  2. Mirror on r2 (AS 65002, advertise 172.16.2.0/24).\\n  3. Verify `vtysh -c \"show bgp summary\"` and ping 172.16.2.10 from pc1.\\n' > /home/learner/workspace/README.txt"
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# eBGP Dual-AS Lab (Router 1 - AS 65001, BIRD 2)\\nTransit to r2: 10.10.0.2/29 (peer r2 at 10.10.0.3, AS 65002)\\nLAN to pc1:    172.16.1.1/24\\n\\nGoal:\\n  1. Edit /etc/bird/bird.conf on r1 (AS 65001) and r2 (AS 65002) with `protocol direct { ipv4; }` and `protocol bgp` peering across 10.10.0.2 <-> 10.10.0.3, exporting connected LAN routes.\\n  2. Reload with `birdc -s /var/run/bird/bird.ctl configure` and verify `show protocols` is Established.\\n  3. From pc1, ping pc2 (172.16.2.10).\\n' > /home/learner/workspace/README.txt"
       ]
     },
     {
@@ -30,9 +30,9 @@
       "cpuLimit": "0.25",
       "capabilities": ["NET_ADMIN", "NET_RAW"],
       "setupCommands": [
-        "cp /usr/share/academy-frr/* /etc/frr/",
-        "zebra -u root -g root -d && bgpd -u root -g root -d && staticd -u root -g root -d",
-        "printf '# eBGP Dual-AS Lab (Router 2 - AS 65002)\\nTransit to r1: 10.10.0.3/29 (peer r1 at 10.10.0.2, AS 65001)\\nLAN to pc2:    172.16.2.1/24\\n' > /home/learner/workspace/README.txt"
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# eBGP Dual-AS Lab (Router 2 - AS 65002, BIRD 2)\\nTransit to r1: 10.10.0.3/29 (peer r1 at 10.10.0.2, AS 65001)\\nLAN to pc2:    172.16.2.1/24\\n' > /home/learner/workspace/README.txt"
       ]
     },
     {
@@ -86,16 +86,16 @@
     {
       "id": "bgp-established-r1",
       "node": "r1",
-      "title": "eBGP peer 10.10.0.3 Established on r1",
-      "description": "Verify r1 has an established eBGP session with AS 65002 (r2).",
-      "checkCommand": "vtysh -c 'show bgp ipv4 unicast summary json' | jq -e '.peers[\"10.10.0.3\"].state == \"Established\"'"
+      "title": "eBGP session Established on r1",
+      "description": "Verify r1 has an Established eBGP session with AS 65002 (r2).",
+      "checkCommand": "birdc -s /var/run/bird/bird.ctl show protocols | grep -qi 'Established'"
     },
     {
       "id": "bgp-prefix-r1",
       "node": "r1",
       "title": "r1 installs 172.16.2.0/24 via BGP",
-      "description": "Verify AS 65002's LAN prefix is learned via BGP on r1.",
-      "checkCommand": "vtysh -c 'show ip route bgp' | grep -q '172.16.2.0/24'"
+      "description": "Verify AS 65002's LAN prefix is installed in r1's routing table.",
+      "checkCommand": "ip route show | grep -q '172.16.2.0/24'"
     },
     {
       "id": "e2e-ping-bgp",

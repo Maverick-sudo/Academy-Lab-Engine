@@ -34,7 +34,10 @@ async function main() {
         memoryLimit: '128m',
         cpuLimit: '0.25',
         capabilities: ['NET_ADMIN', 'NET_RAW'],
-        setupCommands: ['cp /usr/share/academy-frr/* /etc/frr/', 'zebra -u root -g root -d'],
+        setupCommands: [
+          'cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf',
+          'bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl',
+        ],
       },
       {
         id: 'pc1',

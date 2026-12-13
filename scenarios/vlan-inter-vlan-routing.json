@@ -16,8 +16,6 @@
       "cpuLimit": "0.25",
       "capabilities": ["NET_ADMIN", "NET_RAW"],
       "setupCommands": [
-        "cp /usr/share/academy-frr/* /etc/frr/",
-        "zebra -u root -g root -d",
         "printf '# 802.1Q Router-on-a-Stick Lab (Router 1)\\nShared trunk interface: eth0\\n\\nGoal:\\n  1. Create VLAN 10 subinterface on r1: `ip link add link eth0 name eth0.10 type vlan id 10 && ip addr add 10.10.10.1/24 dev eth0.10 && ip link set eth0.10 up`\\n  2. Create VLAN 20 subinterface on r1: `ip link add link eth0 name eth0.20 type vlan id 20 && ip addr add 10.10.20.1/24 dev eth0.20 && ip link set eth0.20 up`\\n  3. Verify pc1 (VLAN 10, 10.10.10.10) can ping pc2 (VLAN 20, 10.10.20.20).\\n' > /home/learner/workspace/README.txt"
       ]
     },

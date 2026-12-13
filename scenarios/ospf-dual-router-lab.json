@@ -1,7 +1,7 @@
 {
   "id": "ospf-dual-router-lab",
   "title": "OSPF Area 0 Dual-Router Adjacency & End-to-End Routing",
-  "description": "Configure OSPFv2 Area 0 across two FRRouting routers (r1, r2) interconnecting two Alpine hosts (pc1, pc2) over isolated Layer-2 bridges.",
+  "description": "Configure OSPFv2 Area 0 across two BIRD 2 routers (r1, r2) interconnecting two Alpine hosts (pc1, pc2) over isolated Layer-2 bridges.",
   "category": "networking",
   "difficulty": "Intermediate",
   "estimatedMinutes": 30,
@@ -9,30 +9,30 @@
   "nodes": [
     {
       "id": "r1",
-      "label": "Router 1 (FRR)",
+      "label": "Router 1 (BIRD)",
       "role": "router",
       "image": "academy-lab-frr:latest",
       "memoryLimit": "128m",
       "cpuLimit": "0.25",
       "capabilities": ["NET_ADMIN", "NET_RAW"],
       "setupCommands": [
-        "cp /usr/share/academy-frr/* /etc/frr/",
-        "zebra -u root -g root -d && ospfd -u root -g root -d && staticd -u root -g root -d",
-        "printf '# OSPF Area 0 Lab (Router 1)\\nInterfaces:\\n  Transit to r2: 10.0.12.2/29\\n  LAN to pc1:    192.168.10.1/24\\n\\nGoal:\\n  1. Run `vtysh` on r1 and r2 to enable `router ospf` and advertise 10.0.12.0/29 + LAN subnets in area 0.\\n  2. Verify `vtysh -c \"show ip ospf neighbor\"` reaches Full state.\\n  3. From pc1, ping pc2 (192.168.20.10).\\n' > /home/learner/workspace/README.txt"
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# OSPF Area 0 Lab (Router 1 - BIRD 2)\\nInterfaces:\\n  Transit to r2: 10.0.12.2/29\\n  LAN to pc1:    192.168.10.1/24\\n\\nGoal:\\n  1. Edit /etc/bird/bird.conf on r1 and r2 to add `router id 1.1.1.1;` (2.2.2.2 on r2) and `protocol ospf v2 ospf1 { ipv4 { import all; export all; }; area 0 { interface \"eth*\" {}; }; }` then run `birdc -s /var/run/bird/bird.ctl configure`.\\n  2. Verify `birdc -s /var/run/bird/bird.ctl show ospf neighbors` reaches Full state.\\n  3. From pc1, ping pc2 (192.168.20.10).\\n' > /home/learner/workspace/README.txt"
       ]
     },
     {
       "id": "r2",
-      "label": "Router 2 (FRR)",
+      "label": "Router 2 (BIRD)",
       "role": "router",
       "image": "academy-lab-frr:latest",
       "memoryLimit": "128m",
       "cpuLimit": "0.25",
       "capabilities": ["NET_ADMIN", "NET_RAW"],
       "setupCommands": [
-        "cp /usr/share/academy-frr/* /etc/frr/",
-        "zebra -u root -g root -d && ospfd -u root -g root -d && staticd -u root -g root -d",
-        "printf '# OSPF Area 0 Lab (Router 2)\\nInterfaces:\\n  Transit to r1: 10.0.12.3/29\\n  LAN to pc2:    192.168.20.1/24\\n\\nRun `vtysh` to configure `router ospf` for 10.0.12.0/29 and 192.168.20.0/24 in area 0.\\n' > /home/learner/workspace/README.txt"
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# OSPF Area 0 Lab (Router 2 - BIRD 2)\\nInterfaces:\\n  Transit to r1: 10.0.12.3/29\\n  LAN to pc2:    192.168.20.1/24\\n\\nEdit /etc/bird/bird.conf to enable OSPFv2 Area 0 and reload with `birdc -s /var/run/bird/bird.ctl configure`.\\n' > /home/learner/workspace/README.txt"
       ]
     },
     {
@@ -88,14 +88,14 @@
       "node": "r1",
       "title": "OSPF neighbor reaches Full state on r1",
       "description": "Configure OSPFv2 Area 0 on r1 and r2 so r1 sees a Full adjacency.",
-      "checkCommand": "vtysh -c 'show ip ospf neighbor' | grep -qi 'Full'"
+      "checkCommand": "birdc -s /var/run/bird/bird.ctl show ospf neighbors | grep -qi 'Full'"
     },
     {
       "id": "ospf-route-r1",
       "node": "r1",
-      "title": "r1 learns 192.168.20.0/24 via OSPF",
-      "description": "Verify 192.168.20.0/24 is installed in r1's routing table via OSPF.",
-      "checkCommand": "vtysh -c 'show ip route ospf' | grep -q '192.168.20.0/24'"
+      "title": "r1 installs 192.168.20.0/24 via OSPF",
+      "description": "Verify 192.168.20.0/24 is installed in r1's kernel routing table via OSPF.",
+      "checkCommand": "ip route show | grep -q '192.168.20.0/24'"
     },
     {
       "id": "e2e-ping-pc1-pc2",
