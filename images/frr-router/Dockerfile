@@ -28,6 +28,7 @@ RUN mkdir -p /usr/share/academy-frr /home/learner/workspace && \
     printf 'service integrated-vtysh-config\n' > /usr/share/academy-frr/vtysh.conf && \
     printf 'export PS1="\\u@\\h:\\w\\$ "\n' > /root/.bashrc
 
+ENV PATH="/usr/lib/frr:${PATH}"
 WORKDIR /home/learner/workspace
 
 # Keep container alive; FRR daemons are started selectively by topology setupCommands on router nodes
