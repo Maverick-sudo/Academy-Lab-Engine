@@ -5,6 +5,7 @@ export interface BridgeOptions {
   containerId: string
   socket: WebSocket
   user?: 'learner' | 'root'
+  runtimeType?: 'docker' | 'microvm'
   onActivity: () => void
   onClose?: () => void
 }
@@ -18,23 +19,31 @@ export function attachContainerTerminal({
   containerId,
   socket,
   user = 'learner',
+  runtimeType = 'docker',
   onActivity,
   onClose,
 }: BridgeOptions) {
-  const child = spawn(
-    'docker',
-    [
-      'exec',
-      '-i',
-      '-e', 'TERM=xterm-256color',
-      '--user', user,
-      containerId,
-      'python3',
-      '-c',
-      'import pty, os; os.chdir("/home/learner/workspace"); pty.spawn(["/bin/bash", "--login"])',
-    ],
-    { stdio: ['pipe', 'pipe', 'pipe'] }
-  )
+  const child =
+    runtimeType === 'microvm'
+      ? spawn(
+          'incus',
+          ['exec', containerId, '--', 'sh', '-lc', 'cd /root && exec /bin/sh -i'],
+          { stdio: ['pipe', 'pipe', 'pipe'] }
+        )
+      : spawn(
+          'docker',
+          [
+            'exec',
+            '-i',
+            '-e', 'TERM=xterm-256color',
+            '--user', user,
+            containerId,
+            'python3',
+            '-c',
+            'import pty, os; os.chdir("/home/learner/workspace"); pty.spawn(["/bin/bash", "--login"])',
+          ],
+          { stdio: ['pipe', 'pipe', 'pipe'] }
+        )
 
   const sendSafe = (data: Buffer | string) => {
     if (socket.readyState === socket.OPEN) {
@@ -50,6 +59,14 @@ export function attachContainerTerminal({
   child.stderr.on('data', (chunk: Buffer) => {
     onActivity()
     sendSafe(chunk)
+  })
+
+  child.on('error', (err) => {
+    sendSafe(`\r\n\x1b[31m[Terminal runtime error: ${err.message}]\x1b[0m\r\n`)
+    if (socket.readyState === socket.OPEN) {
+      socket.close(1011, 'Runtime error')
+    }
+    onClose?.()
   })
 
   child.on('exit', () => {

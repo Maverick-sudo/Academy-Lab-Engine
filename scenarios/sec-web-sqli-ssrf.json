@@ -1,0 +1,51 @@
+{
+  "id": "sec-web-sqli-ssrf",
+  "title": "Web Exploitation: SQLi & Isolated SSRF Lab (MicroVM)",
+  "description": "Exploit an isolated web application inside a hardware-virtualized KVM MicroVM with zero internet or AWS IMDS exposure.",
+  "category": "linux",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 35,
+  "mode": "microvm",
+  "requiresAuth": true,
+  "nodes": [
+    {
+      "id": "attacker",
+      "label": "Attacker Workstation (KVM)",
+      "role": "host",
+      "image": "academy-vm-alpine",
+      "memoryLimit": "512MiB",
+      "cpuLimit": "1",
+      "setupCommands": [
+        "printf '# Stage 4C Web SQLi & SSRF Lab\\nEnumerate the isolated webapp target and save the recovered flag to /tmp/web.flag.\\n' > /root/README.txt"
+      ]
+    },
+    {
+      "id": "webapp",
+      "label": "Vulnerable Web Target (KVM)",
+      "role": "host",
+      "image": "academy-vm-alpine",
+      "memoryLimit": "512MiB",
+      "cpuLimit": "1",
+      "setupCommands": [
+        "printf 'FLAG{academy_4c_web_sqli_ssrf}\\n' > /root/web-flag.txt && chmod 600 /root/web-flag.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "vm-web-seg",
+      "endpoints": ["attacker", "webapp"],
+      "subnet": "10.202.0.0/24",
+      "ips": { "attacker": "10.202.0.10", "webapp": "10.202.0.20" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture-web-flag",
+      "node": "attacker",
+      "title": "Recover web target flag into /tmp/web.flag",
+      "description": "Save the extracted flag to /tmp/web.flag on the attacker VM.",
+      "checkCommand": "grep -q 'FLAG{academy_4c_web_sqli_ssrf}' /tmp/web.flag"
+    }
+  ]
+}

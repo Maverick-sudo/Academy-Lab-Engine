@@ -4,12 +4,13 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import type WebSocketType from 'ws'
-import { signSessionToken, verifySessionToken } from '../src/auth.js'
+import { signLearnerJwt, signSessionToken, verifyLearnerJwt, verifySessionToken } from '../src/auth.js'
 import { ScenarioRegistry } from '../src/scenarios.js'
 import { SessionManager, SessionQuotaError } from '../src/sessionManager.js'
 import { buildServer } from '../src/server.js'
 import { DockerTopologyRuntime } from '../src/runtime/topology.js'
-import type { ContainerRuntime, SessionNodeInfo, TopologyRuntime } from '../src/types.js'
+import { IncusMicroVmRuntime } from '../src/runtime/microvm.js'
+import type { ContainerRuntime, MicroVmRuntime, SessionNodeInfo, TopologyRuntime } from '../src/types.js'
 import type { EngineConfig } from '../src/config.js'
 
 const require = createRequire(import.meta.url)
@@ -97,13 +98,62 @@ function createMockTopologyRuntime(): TopologyRuntime & {
   }
 }
 
+function createMockMicroVmRuntime(): MicroVmRuntime & {
+  destroyedVms: string[]
+  destroyedNets: string[]
+} {
+  const destroyedVms: string[] = []
+  const destroyedNets: string[] = []
+  let seq = 0
+  return {
+    destroyedVms,
+    destroyedNets,
+    async ensureAvailable() {
+      return true
+    },
+    async cleanupOrphans() {
+      return 0
+    },
+    async spawnMicroVmSession(opts) {
+      seq++
+      const nodes: Record<string, SessionNodeInfo> = {}
+      const nodeOrder: string[] = []
+      const containerIds: string[] = []
+      for (const n of opts.nodes) {
+        const vmName = `academy-vm-mock${seq}-${n.id}`
+        nodes[n.id] = {
+          id: n.id,
+          label: n.label,
+          role: n.role,
+          containerId: vmName,
+          containerName: vmName,
+          execUser: 'root',
+        }
+        nodeOrder.push(n.id)
+        containerIds.push(vmName)
+      }
+      const networkIds = [`acvm-mock${seq}`]
+      return { nodes, nodeOrder, containerIds, networkIds }
+    },
+    async execCommand() {
+      return { exitCode: 0, output: 'ok' }
+    },
+    async destroyMicroVmSession(vmNames, networkNames) {
+      destroyedVms.push(...vmNames)
+      destroyedNets.push(...networkNames)
+    },
+  }
+}
+
 const TEST_CONFIG: EngineConfig = {
   port: 4100,
   host: '127.0.0.1',
   allowedOrigins: ['http://localhost:3000'],
   sessionTokenSecret: 'test-secret-key-at-least-32-characters-long',
+  learnerJwtSecret: 'learner-jwt-test-secret-at-least-32-chars!!',
   maxGlobalSessions: 2,
   maxTopologySessions: 1,
+  maxMicroVmSessions: 1,
   maxSessionsPerUser: 1,
   sessionTtlSeconds: 600,
   sessionIdleSeconds: 300,
@@ -128,15 +178,18 @@ test('HMAC session token signs, verifies, rejects tampering, and rejects expiry'
   assert.equal(verifySessionToken(token, TEST_CONFIG.sessionTokenSecret, now + 61_000), null)
 })
 
-test('ScenarioRegistry loads bundled Phase 4A and Phase 4B scenarios', () => {
+test('ScenarioRegistry loads bundled Phase 4A, 4B, and 4C scenarios', () => {
   const registry = new ScenarioRegistry(scenariosDir)
   const list = registry.list()
-  assert.ok(list.length >= 5)
+  assert.ok(list.length >= 8)
   assert.ok(registry.get('linux-networking-basics'))
   assert.ok(registry.get('linux-service-troubleshooting'))
   assert.equal(registry.get('ospf-dual-router-lab')?.mode, 'topology')
   assert.equal(registry.get('bgp-dual-as-peering')?.mode, 'topology')
   assert.equal(registry.get('vlan-inter-vlan-routing')?.mode, 'topology')
+  assert.equal(registry.get('sec-linux-privesc-basics')?.mode, 'microvm')
+  assert.equal(registry.get('sec-web-sqli-ssrf')?.mode, 'microvm')
+  assert.equal(registry.get('sec-network-pivoting')?.mode, 'microvm')
 })
 
 test('SessionManager enforces per-user & global quotas, verifies checkpoints, and reaps expired sessions', async () => {
@@ -452,6 +505,134 @@ test('Phase 4B topology sessions enforce topology quota, per-node checkpoints, n
     assert.equal(delRes.status, 200)
     assert.equal(topoRuntime.destroyedContainers.length, 4)
     assert.equal(topoRuntime.destroyedNetworks.length, 3)
+  } finally {
+    await app.close()
+  }
+})
+
+test('Phase 4C MicroVM scenarios enforce HS256 learner JWT gate, fail-closed secret check, image allowlist, and MicroVM quota', async () => {
+  const runtime = createMockRuntime()
+  const microVmRuntime = createMockMicroVmRuntime()
+
+  // 1. IncusMicroVmRuntime rejects disallowed image alias fail-closed
+  const realVm = new IncusMicroVmRuntime()
+  await assert.rejects(
+    () =>
+      realVm.spawnMicroVmSession({
+        sessionId: 'img-test',
+        nodes: [{ id: 't1', label: 'Bad', role: 'host', image: 'images:ubuntu/24.04' }],
+        links: [],
+      }),
+    /Disallowed MicroVM image alias/
+  )
+
+  // 2. Fail-closed 503 when LEARNER_JWT_SECRET is unset
+  const noSecretServer = await buildServer({
+    config: { ...TEST_CONFIG, learnerJwtSecret: '' },
+    runtime,
+    microVmRuntime,
+    logger: false,
+  })
+  try {
+    const res503 = await noSecretServer.app.inject({
+      method: 'POST',
+      url: '/v1/sessions',
+      payload: { scenarioId: 'sec-linux-privesc-basics' },
+    })
+    assert.equal(res503.statusCode, 503)
+  } finally {
+    await noSecretServer.app.close()
+  }
+
+  // 3. Enforce 401 without JWT, 201 with valid HS256 JWT, and 503 on MicroVM capacity
+  const { app } = await buildServer({
+    config: TEST_CONFIG,
+    runtime,
+    microVmRuntime,
+    logger: false,
+  })
+  try {
+    const res401 = await app.inject({
+      method: 'POST',
+      url: '/v1/sessions',
+      payload: { scenarioId: 'sec-linux-privesc-basics' },
+    })
+    assert.equal(res401.statusCode, 401)
+
+    const validJwt = signLearnerJwt(
+      {
+        sub: 'github:12345',
+        login: 'maverick',
+        aud: 'academy-lab-engine',
+        exp: Math.floor(Date.now() / 1000) + 600,
+      },
+      TEST_CONFIG.learnerJwtSecret
+    )
+    assert.equal(verifyLearnerJwt(validJwt, TEST_CONFIG.learnerJwtSecret)?.sub, 'github:12345')
+
+    // Negative JWT verification cases (tampered, expired, wrong aud, alg:none, short secret)
+    assert.equal(verifyLearnerJwt(validJwt + 'x', TEST_CONFIG.learnerJwtSecret), null)
+    const expiredJwt = signLearnerJwt(
+      { sub: 'github:1', aud: 'academy-lab-engine', exp: Math.floor(Date.now() / 1000) - 10 },
+      TEST_CONFIG.learnerJwtSecret
+    )
+    assert.equal(verifyLearnerJwt(expiredJwt, TEST_CONFIG.learnerJwtSecret), null)
+    const wrongAudJwt = signLearnerJwt(
+      { sub: 'github:1', aud: 'other-service', exp: Math.floor(Date.now() / 1000) + 600 },
+      TEST_CONFIG.learnerJwtSecret
+    )
+    assert.equal(verifyLearnerJwt(wrongAudJwt, TEST_CONFIG.learnerJwtSecret), null)
+    const algNoneHeader = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')
+    const algNonePayload = Buffer.from(
+      JSON.stringify({ sub: 'github:1', aud: 'academy-lab-engine', exp: Math.floor(Date.now() / 1000) + 600 })
+    ).toString('base64url')
+    assert.equal(verifyLearnerJwt(`${algNoneHeader}.${algNonePayload}.`, TEST_CONFIG.learnerJwtSecret), null)
+    assert.equal(verifyLearnerJwt(validJwt, 'too-short-secret'), null)
+    // Raw token without 'Bearer ' prefix rejected with 401
+    const resNoBearer = await app.inject({
+      method: 'POST',
+      url: '/v1/sessions',
+      headers: { authorization: validJwt },
+      payload: { scenarioId: 'sec-linux-privesc-basics' },
+    })
+    assert.equal(resNoBearer.statusCode, 401)
+
+    const res201 = await app.inject({
+      method: 'POST',
+      url: '/v1/sessions',
+      headers: { authorization: `Bearer ${validJwt}` },
+      payload: { scenarioId: 'sec-linux-privesc-basics' },
+    })
+    assert.equal(res201.statusCode, 201)
+    const body = res201.json() as { sessionId: string; mode: string; token: string }
+    assert.equal(body.mode, 'microvm')
+
+    // Second authenticated user blocked by maxMicroVmSessions=1 (503)
+    const jwt2 = signLearnerJwt(
+      {
+        sub: 'github:67890',
+        aud: 'academy-lab-engine',
+        exp: Math.floor(Date.now() / 1000) + 600,
+      },
+      TEST_CONFIG.learnerJwtSecret
+    )
+    const resCap = await app.inject({
+      method: 'POST',
+      url: '/v1/sessions',
+      headers: { authorization: `Bearer ${jwt2}` },
+      payload: { scenarioId: 'sec-web-sqli-ssrf' },
+    })
+    assert.equal(resCap.statusCode, 503)
+
+    // Teardown cleans up VMs & networks
+    const delRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/sessions/${body.sessionId}`,
+      headers: { authorization: `Bearer ${body.token}` },
+    })
+    assert.equal(delRes.statusCode, 200)
+    assert.equal(microVmRuntime.destroyedVms.length, 1)
+    assert.equal(microVmRuntime.destroyedNets.length, 1)
   } finally {
     await app.close()
   }

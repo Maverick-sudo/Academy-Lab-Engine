@@ -37,7 +37,9 @@ export interface ScenarioManifest {
   difficulty: 'Beginner' | 'Intermediate' | 'Advanced'
   estimatedMinutes: number
   /** Defaults to 'single' for Stage 4A backwards compatibility */
-  mode?: 'single' | 'topology'
+  mode?: 'single' | 'topology' | 'microvm'
+  /** When true (always enforced for mode === 'microvm'), requires verified learner JWT */
+  requiresAuth?: boolean
   image?: string
   /** Optional bootstrap commands executed as learner after single container starts */
   setupCommands?: string[]
@@ -62,7 +64,7 @@ export interface LabSession {
   id: string
   userId: string
   scenarioId: string
-  mode: 'single' | 'topology'
+  mode: 'single' | 'topology' | 'microvm'
   containerId: string
   containerName: string
   nodes: Record<string, SessionNodeInfo>
@@ -127,4 +129,20 @@ export interface TopologyRuntime {
     user?: 'learner' | 'root'
   ): Promise<{ exitCode: number; output: string }>
   destroyTopology(containerIds: string[], networkIds: string[]): Promise<void>
+}
+
+export interface MicroVmRuntime {
+  ensureAvailable(): Promise<boolean>
+  cleanupOrphans(): Promise<number>
+  spawnMicroVmSession(opts: {
+    sessionId: string
+    nodes: TopologyNodeSpec[]
+    links: TopologyLinkSpec[]
+  }): Promise<SpawnedTopology>
+  execCommand(
+    vmName: string,
+    command: string,
+    timeoutMs?: number
+  ): Promise<{ exitCode: number; output: string }>
+  destroyMicroVmSession(vmNames: string[], networkNames: string[]): Promise<void>
 }

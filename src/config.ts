@@ -3,8 +3,10 @@ export interface EngineConfig {
   host: string
   allowedOrigins: string[]
   sessionTokenSecret: string
+  learnerJwtSecret: string
   maxGlobalSessions: number
   maxTopologySessions: number
+  maxMicroVmSessions: number
   maxSessionsPerUser: number
   sessionTtlSeconds: number
   sessionIdleSeconds: number
@@ -47,8 +49,10 @@ export function loadConfig(): EngineConfig {
     host: process.env.HOST || '127.0.0.1',
     allowedOrigins,
     sessionTokenSecret: secret,
+    learnerJwtSecret: process.env.LEARNER_JWT_SECRET || '',
     maxGlobalSessions: parseIntEnv('MAX_GLOBAL_SESSIONS', 10, 1),
     maxTopologySessions: parseIntEnv('MAX_TOPOLOGY_SESSIONS', 3, 1),
+    maxMicroVmSessions: parseIntEnv('MAX_MICROVM_SESSIONS', 2, 1),
     maxSessionsPerUser: parseIntEnv('MAX_SESSIONS_PER_USER', 1, 1),
     sessionTtlSeconds: parseIntEnv('SESSION_TTL_SECONDS', 1800, 60),
     sessionIdleSeconds: parseIntEnv('SESSION_IDLE_SECONDS', 900, 60),

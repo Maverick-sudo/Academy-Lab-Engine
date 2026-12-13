@@ -6,6 +6,7 @@ import type {
   CheckpointVerificationResult,
   ContainerRuntime,
   LabSession,
+  MicroVmRuntime,
   SessionNodeInfo,
   TopologyRuntime,
 } from './types.js'
@@ -27,7 +28,8 @@ export class SessionManager {
     private readonly config: EngineConfig,
     private readonly runtime: ContainerRuntime,
     private readonly scenarios: ScenarioRegistry,
-    private readonly topologyRuntime?: TopologyRuntime
+    private readonly topologyRuntime?: TopologyRuntime,
+    private readonly microVmRuntime?: MicroVmRuntime
   ) {}
 
   startReaper(intervalMs = 15_000): void {
@@ -53,6 +55,10 @@ export class SessionManager {
     return this.listActive().filter((s) => s.mode === 'topology')
   }
 
+  listActiveMicroVms(): LabSession[] {
+    return this.listActive().filter((s) => s.mode === 'microvm')
+  }
+
   get(sessionId: string): LabSession | undefined {
     return this.sessions.get(sessionId)
   }
@@ -71,7 +77,12 @@ export class SessionManager {
       throw new SessionQuotaError(`Unknown scenario: ${scenarioId}`, 404)
     }
 
-    const mode = scenario.mode === 'topology' ? 'topology' : 'single'
+    const mode =
+      scenario.mode === 'microvm'
+        ? 'microvm'
+        : scenario.mode === 'topology'
+          ? 'topology'
+          : 'single'
 
     const active = this.listActive()
     if (active.length >= this.config.maxGlobalSessions) {
@@ -91,6 +102,19 @@ export class SessionManager {
       }
       if (!this.topologyRuntime || !scenario.nodes || scenario.nodes.length === 0) {
         throw new SessionQuotaError('Topology runtime is not available for this scenario.', 503)
+      }
+    }
+
+    if (mode === 'microvm') {
+      const activeVms = active.filter((s) => s.mode === 'microvm')
+      if (activeVms.length >= this.config.maxMicroVmSessions) {
+        throw new SessionQuotaError(
+          `MicroVM capacity reached (${this.config.maxMicroVmSessions} concurrent security labs). Try again shortly.`,
+          503
+        )
+      }
+      if (!this.microVmRuntime || !scenario.nodes || scenario.nodes.length === 0) {
+        throw new SessionQuotaError('MicroVM runtime is not available for this scenario.', 503)
       }
     }
 
@@ -125,7 +149,19 @@ export class SessionManager {
     this.sessions.set(id, session)
 
     try {
-      if (mode === 'topology' && this.topologyRuntime && scenario.nodes) {
+      if (mode === 'microvm' && this.microVmRuntime && scenario.nodes) {
+        const spawned = await this.microVmRuntime.spawnMicroVmSession({
+          sessionId: id,
+          nodes: scenario.nodes,
+          links: scenario.links || [],
+        })
+        const primaryNode = spawned.nodes[spawned.nodeOrder[0]]
+        session.nodes = spawned.nodes
+        session.nodeOrder = spawned.nodeOrder
+        session.networkIds = spawned.networkIds
+        session.containerId = primaryNode?.containerId || ''
+        session.containerName = primaryNode?.containerName || ''
+      } else if (mode === 'topology' && this.topologyRuntime && scenario.nodes) {
         const spawned = await this.topologyRuntime.spawnTopology({
           sessionId: id,
           nodes: scenario.nodes,
@@ -215,15 +251,22 @@ export class SessionManager {
         continue
       }
 
-      const execRunner =
-        session.mode === 'topology' && this.topologyRuntime ? this.topologyRuntime : this.runtime
-
-      const { exitCode, output } = await execRunner.execCommand(
-        targetNode.containerId,
-        cp.checkCommand,
-        8000,
-        targetNode.execUser
-      )
+      const { exitCode, output } =
+        session.mode === 'microvm' && this.microVmRuntime
+          ? await this.microVmRuntime.execCommand(targetNode.containerId, cp.checkCommand, 10_000)
+          : session.mode === 'topology' && this.topologyRuntime
+            ? await this.topologyRuntime.execCommand(
+                targetNode.containerId,
+                cp.checkCommand,
+                8000,
+                targetNode.execUser
+              )
+            : await this.runtime.execCommand(
+                targetNode.containerId,
+                cp.checkCommand,
+                8000,
+                targetNode.execUser
+              )
       results.push({
         id: cp.id,
         title: cp.title,
@@ -237,6 +280,13 @@ export class SessionManager {
   }
 
   private async teardownSessionResources(session: LabSession): Promise<void> {
+    if (session.mode === 'microvm' && this.microVmRuntime) {
+      const vmNames = session.nodeOrder
+        .map((id) => session.nodes[id]?.containerId)
+        .filter((cid): cid is string => Boolean(cid))
+      await this.microVmRuntime.destroyMicroVmSession(vmNames, session.networkIds)
+      return
+    }
     if (session.mode === 'topology' && this.topologyRuntime) {
       const containerIds = session.nodeOrder
         .map((id) => session.nodes[id]?.containerId)

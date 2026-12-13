@@ -6,13 +6,14 @@ import rateLimit from '@fastify/rate-limit'
 import websocket from '@fastify/websocket'
 import type { WebSocket } from 'ws'
 import { loadConfig, type EngineConfig } from './config.js'
-import { verifySessionToken } from './auth.js'
+import { verifyLearnerJwt, verifySessionToken } from './auth.js'
 import { ScenarioRegistry } from './scenarios.js'
 import { DockerContainerRuntime } from './runtime/docker.js'
 import { DockerTopologyRuntime } from './runtime/topology.js'
+import { IncusMicroVmRuntime } from './runtime/microvm.js'
 import { attachContainerTerminal, type BridgeOptions } from './runtime/ptyBridge.js'
 import { SessionManager, SessionQuotaError } from './sessionManager.js'
-import type { ContainerRuntime, TopologyRuntime } from './types.js'
+import type { ContainerRuntime, MicroVmRuntime, TopologyRuntime } from './types.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const scenariosDir = path.resolve(__dirname, '..', 'scenarios')
@@ -25,6 +26,7 @@ export interface BuildServerOptions {
   config?: EngineConfig
   runtime?: ContainerRuntime
   topologyRuntime?: TopologyRuntime
+  microVmRuntime?: MicroVmRuntime
   attachTerminal?: (opts: BridgeOptions) => unknown
   logger?: boolean
 }
@@ -33,9 +35,10 @@ export async function buildServer(options: BuildServerOptions = {}) {
   const config = options.config ?? loadConfig()
   const runtime = options.runtime ?? new DockerContainerRuntime()
   const topologyRuntime = options.topologyRuntime ?? new DockerTopologyRuntime()
+  const microVmRuntime = options.microVmRuntime ?? new IncusMicroVmRuntime()
   const attachTerminal = options.attachTerminal ?? attachContainerTerminal
   const scenarios = new ScenarioRegistry(scenariosDir)
-  const manager = new SessionManager(config, runtime, scenarios, topologyRuntime)
+  const manager = new SessionManager(config, runtime, scenarios, topologyRuntime, microVmRuntime)
   const activeSockets = new Map<string, WebSocket>()
 
   const app = Fastify({
@@ -75,19 +78,25 @@ export async function buildServer(options: BuildServerOptions = {}) {
 
   // Health & runtime status
   app.get('/health', async () => {
-    const dockerReady = await runtime.ensureAvailable()
+    const [dockerReady, microVmReady] = await Promise.all([
+      runtime.ensureAvailable(),
+      microVmRuntime.ensureAvailable(),
+    ])
     return {
       ok: true,
       dockerReady,
+      microVmReady,
       activeSessions: manager.listActive().length,
       maxGlobalSessions: config.maxGlobalSessions,
       activeTopologies: manager.listActiveTopologies().length,
       maxTopologySessions: config.maxTopologySessions,
+      activeMicroVms: manager.listActiveMicroVms().length,
+      maxMicroVmSessions: config.maxMicroVmSessions,
       scenarios: scenarios.list().length,
     }
   })
 
-  // List available Stage 4A & 4B scenarios
+  // List available Stage 4A, 4B & 4C scenarios
   app.get('/v1/scenarios', async () => {
     return {
       scenarios: scenarios.list().map((s) => ({
@@ -97,8 +106,9 @@ export async function buildServer(options: BuildServerOptions = {}) {
         category: s.category,
         difficulty: s.difficulty,
         estimatedMinutes: s.estimatedMinutes,
-        mode: s.mode === 'topology' ? 'topology' : 'single',
-        nodeCount: s.mode === 'topology' && s.nodes ? s.nodes.length : 1,
+        mode: s.mode === 'microvm' ? 'microvm' : s.mode === 'topology' ? 'topology' : 'single',
+        requiresAuth: Boolean(s.requiresAuth || s.mode === 'microvm'),
+        nodeCount: (s.mode === 'topology' || s.mode === 'microvm') && s.nodes ? s.nodes.length : 1,
         checkpoints: s.checkpoints.map((c) => ({
           id: c.id,
           title: c.title,
@@ -109,7 +119,7 @@ export async function buildServer(options: BuildServerOptions = {}) {
     }
   })
 
-  // Create disposable lab session (single container or multi-node topology)
+  // Create disposable lab session (single container, multi-node topology, or authenticated MicroVM)
   app.post<{ Body: { scenarioId?: string } }>(
     '/v1/sessions',
     {
@@ -119,14 +129,40 @@ export async function buildServer(options: BuildServerOptions = {}) {
     },
     async (request, reply) => {
       const scenarioId = request.body?.scenarioId || 'linux-networking-basics'
-      // Derive quota identity strictly from server-verified IP (via loopback trustProxy)
-      const userId = request.ip
+      const scenario = scenarios.get(scenarioId)
+      const needsAuth = Boolean(scenario?.requiresAuth || scenario?.mode === 'microvm')
 
-      const dockerReady = await runtime.ensureAvailable()
-      if (!dockerReady) {
-        return reply.code(503).send({
-          error: 'Container runtime is not reachable. Start Docker/Colima on the lab host.',
-        })
+      let userId = request.ip
+      if (needsAuth) {
+        if (!config.learnerJwtSecret || config.learnerJwtSecret.length < 32) {
+          return reply.code(503).send({
+            error: 'MicroVM security labs require learner authentication to be configured.',
+          })
+        }
+        const authMatch = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization || '')
+        const learner = verifyLearnerJwt(authMatch?.[1], config.learnerJwtSecret)
+        if (!learner) {
+          return reply.code(401).send({
+            error: 'Authentication required. Sign in with GitHub to launch MicroVM security labs.',
+          })
+        }
+        userId = `auth:${learner.sub}`
+      }
+
+      if (scenario?.mode === 'microvm') {
+        const vmReady = await microVmRuntime.ensureAvailable()
+        if (!vmReady) {
+          return reply.code(503).send({
+            error: 'MicroVM KVM runtime is not reachable. Start the Phase 4C KVM worker.',
+          })
+        }
+      } else {
+        const dockerReady = await runtime.ensureAvailable()
+        if (!dockerReady) {
+          return reply.code(503).send({
+            error: 'Container runtime is not reachable. Start Docker/Colima on the lab host.',
+          })
+        }
       }
 
       try {
@@ -138,7 +174,7 @@ export async function buildServer(options: BuildServerOptions = {}) {
             label: n.label,
             role: n.role,
             wsPath:
-              session.mode === 'topology'
+              session.mode === 'topology' || session.mode === 'microvm'
                 ? `/v1/sessions/${session.id}/nodes/${n.id}/terminal`
                 : `/v1/sessions/${session.id}/terminal`,
           }
@@ -363,6 +399,7 @@ export async function buildServer(options: BuildServerOptions = {}) {
       attachTerminal({
         containerId: node.containerId,
         user: node.execUser,
+        runtimeType: session.mode === 'microvm' ? 'microvm' : 'docker',
         socket,
         onActivity: () => manager.touch(session.id),
         onClose: releaseSocket,
@@ -389,15 +426,19 @@ export async function buildServer(options: BuildServerOptions = {}) {
     }
   )
 
-  return { app, config, runtime, topologyRuntime, manager }
+  return { app, config, runtime, topologyRuntime, microVmRuntime, manager }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { app, config, runtime, topologyRuntime, manager } = await buildServer()
+  const { app, config, runtime, topologyRuntime, microVmRuntime, manager } = await buildServer()
   const orphans = await runtime.cleanupOrphans()
   const orphanNets = await topologyRuntime.cleanupOrphanNetworks()
-  if (orphans > 0 || orphanNets > 0) {
-    app.log.info({ orphans, orphanNets }, 'Cleaned up orphaned lab containers/networks on startup')
+  const orphanVms = await microVmRuntime.cleanupOrphans()
+  if (orphans > 0 || orphanNets > 0 || orphanVms > 0) {
+    app.log.info(
+      { orphans, orphanNets, orphanVms },
+      'Cleaned up orphaned lab containers/networks/microVMs on startup'
+    )
   }
   manager.startReaper()
 

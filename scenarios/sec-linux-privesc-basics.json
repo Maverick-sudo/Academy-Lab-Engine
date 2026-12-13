@@ -1,0 +1,41 @@
+{
+  "id": "sec-linux-privesc-basics",
+  "title": "Linux Privilege Escalation: SUID & Sudoers Audit (MicroVM)",
+  "description": "Audit a hardware-isolated KVM MicroVM target for SUID and sudoers misconfigurations, escalate from an unprivileged shell, and capture the root flag.",
+  "category": "linux",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 30,
+  "mode": "microvm",
+  "requiresAuth": true,
+  "nodes": [
+    {
+      "id": "target",
+      "label": "Vulnerable Linux Target (KVM)",
+      "role": "host",
+      "image": "academy-vm-alpine",
+      "memoryLimit": "512MiB",
+      "cpuLimit": "1",
+      "setupCommands": [
+        "printf 'FLAG{academy_4c_kvm_privesc_verified}\\n' > /root/flag.txt && chmod 600 /root/flag.txt",
+        "printf '# Stage 4C Linux Privilege Escalation Lab\\n1. Audit SUID binaries and writable scripts.\\n2. Read /root/flag.txt and write its value to /tmp/captured.flag.\\n' > /root/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "vm-isolated",
+      "endpoints": ["target"],
+      "subnet": "10.201.0.0/24",
+      "ips": { "target": "10.201.0.10" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture-root-flag",
+      "node": "target",
+      "title": "Capture root flag into /tmp/captured.flag",
+      "description": "Extract /root/flag.txt and save it to /tmp/captured.flag.",
+      "checkCommand": "grep -q 'FLAG{academy_4c_kvm_privesc_verified}' /tmp/captured.flag"
+    }
+  ]
+}

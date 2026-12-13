@@ -12,6 +12,7 @@
     "test": "tsx --test tests/unit.test.ts",
     "test:security": "node tests/security-qual.mjs",
     "test:security:4b": "node tests/security-qual-4b.mjs",
+    "test:security:4c": "node tests/security-qual-4c.mjs",
     "image:build": "docker build -t academy-lab-linux:latest images/linux-base",
     "image:build:frr": "docker build -t academy-lab-frr:latest images/frr-router"
   },

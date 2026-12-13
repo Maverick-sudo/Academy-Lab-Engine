@@ -1,0 +1,51 @@
+{
+  "id": "sec-network-pivoting",
+  "title": "Network Pivoting & Lateral Movement (MicroVM)",
+  "description": "Pivot from an attacker MicroVM through a DMZ bastion into an isolated internal target using SSH tunneling.",
+  "category": "networking",
+  "difficulty": "Advanced",
+  "estimatedMinutes": 40,
+  "mode": "microvm",
+  "requiresAuth": true,
+  "nodes": [
+    {
+      "id": "attacker",
+      "label": "Attacker VM (KVM)",
+      "role": "host",
+      "image": "academy-vm-alpine",
+      "memoryLimit": "512MiB",
+      "cpuLimit": "1",
+      "setupCommands": [
+        "printf '# Stage 4C Network Pivoting Lab\\nPivot through bastion to reach the internal service and record the internal flag in /tmp/pivot.flag.\\n' > /root/README.txt"
+      ]
+    },
+    {
+      "id": "bastion",
+      "label": "DMZ Bastion (KVM)",
+      "role": "router",
+      "image": "academy-vm-alpine",
+      "memoryLimit": "512MiB",
+      "cpuLimit": "1",
+      "setupCommands": [
+        "printf 'FLAG{academy_4c_pivot_verified}\\n' > /root/internal-flag.txt && chmod 600 /root/internal-flag.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "vm-pivot-seg",
+      "endpoints": ["attacker", "bastion"],
+      "subnet": "10.203.0.0/24",
+      "ips": { "attacker": "10.203.0.10", "bastion": "10.203.0.20" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture-pivot-flag",
+      "node": "attacker",
+      "title": "Recover internal flag via pivot into /tmp/pivot.flag",
+      "description": "Save the internal flag to /tmp/pivot.flag on the attacker VM.",
+      "checkCommand": "grep -q 'FLAG{academy_4c_pivot_verified}' /tmp/pivot.flag"
+    }
+  ]
+}
