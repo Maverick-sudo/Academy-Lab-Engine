@@ -83,12 +83,13 @@ export class DockerContainerRuntime implements ContainerRuntime {
   async execCommand(
     containerId: string,
     command: string,
-    timeoutMs = 10_000
+    timeoutMs = 10_000,
+    user: 'learner' | 'root' = 'learner'
   ): Promise<{ exitCode: number; output: string }> {
     try {
       const { stdout, stderr } = await execFileAsync(
         'docker',
-        ['exec', '--user', 'learner', containerId, 'bash', '-lc', command],
+        ['exec', '--user', user, containerId, 'bash', '-lc', command],
         { timeout: timeoutMs, maxBuffer: 512 * 1024 }
       )
       return { exitCode: 0, output: (stdout + stderr).trim() }

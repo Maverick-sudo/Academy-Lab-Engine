@@ -8,7 +8,8 @@ import { signSessionToken, verifySessionToken } from '../src/auth.js'
 import { ScenarioRegistry } from '../src/scenarios.js'
 import { SessionManager, SessionQuotaError } from '../src/sessionManager.js'
 import { buildServer } from '../src/server.js'
-import type { ContainerRuntime } from '../src/types.js'
+import { DockerTopologyRuntime } from '../src/runtime/topology.js'
+import type { ContainerRuntime, SessionNodeInfo, TopologyRuntime } from '../src/types.js'
 import type { EngineConfig } from '../src/config.js'
 
 const require = createRequire(import.meta.url)
@@ -45,12 +46,64 @@ function createMockRuntime(): ContainerRuntime & { destroyed: string[]; commands
   }
 }
 
+function createMockTopologyRuntime(): TopologyRuntime & {
+  destroyedContainers: string[]
+  destroyedNetworks: string[]
+  execCalls: Array<{ cid: string; command: string; user?: string }>
+} {
+  const destroyedContainers: string[] = []
+  const destroyedNetworks: string[] = []
+  const execCalls: Array<{ cid: string; command: string; user?: string }> = []
+  let seq = 0
+  return {
+    destroyedContainers,
+    destroyedNetworks,
+    execCalls,
+    async ensureAvailable() {
+      return true
+    },
+    async cleanupOrphanNetworks() {
+      return 0
+    },
+    async spawnTopology(opts) {
+      seq++
+      const nodes: Record<string, SessionNodeInfo> = {}
+      const nodeOrder: string[] = []
+      const containerIds: string[] = []
+      for (const n of opts.nodes) {
+        const cid = `mock-topo-${seq}-${n.id}`
+        nodes[n.id] = {
+          id: n.id,
+          label: n.label,
+          role: n.role,
+          containerId: cid,
+          containerName: `academy-lab-${opts.sessionId}-${n.id}`,
+          execUser: 'root',
+        }
+        nodeOrder.push(n.id)
+        containerIds.push(cid)
+      }
+      const networkIds = opts.links.map((l) => `mock-net-${seq}-${l.id}`)
+      return { nodes, nodeOrder, containerIds, networkIds }
+    },
+    async execCommand(cid, command, _timeoutMs, user) {
+      execCalls.push({ cid, command, user })
+      return { exitCode: 0, output: 'ok' }
+    },
+    async destroyTopology(containerIds, networkIds) {
+      destroyedContainers.push(...containerIds)
+      destroyedNetworks.push(...networkIds)
+    },
+  }
+}
+
 const TEST_CONFIG: EngineConfig = {
   port: 4100,
   host: '127.0.0.1',
   allowedOrigins: ['http://localhost:3000'],
   sessionTokenSecret: 'test-secret-key-at-least-32-characters-long',
   maxGlobalSessions: 2,
+  maxTopologySessions: 1,
   maxSessionsPerUser: 1,
   sessionTtlSeconds: 600,
   sessionIdleSeconds: 300,
@@ -75,12 +128,15 @@ test('HMAC session token signs, verifies, rejects tampering, and rejects expiry'
   assert.equal(verifySessionToken(token, TEST_CONFIG.sessionTokenSecret, now + 61_000), null)
 })
 
-test('ScenarioRegistry loads bundled Phase 4A scenarios', () => {
+test('ScenarioRegistry loads bundled Phase 4A and Phase 4B scenarios', () => {
   const registry = new ScenarioRegistry(scenariosDir)
   const list = registry.list()
-  assert.ok(list.length >= 2)
+  assert.ok(list.length >= 5)
   assert.ok(registry.get('linux-networking-basics'))
   assert.ok(registry.get('linux-service-troubleshooting'))
+  assert.equal(registry.get('ospf-dual-router-lab')?.mode, 'topology')
+  assert.equal(registry.get('bgp-dual-as-peering')?.mode, 'topology')
+  assert.equal(registry.get('vlan-inter-vlan-routing')?.mode, 'topology')
 })
 
 test('SessionManager enforces per-user & global quotas, verifies checkpoints, and reaps expired sessions', async () => {
@@ -223,7 +279,7 @@ test('WebSocket terminal enforces Origin allowlist, first-frame auth, and single
       })
       ws1.on('error', reject)
     })
-    assert.equal(messages[0], JSON.stringify({ type: 'auth_ok' }))
+    assert.equal(messages[0], JSON.stringify({ type: 'auth_ok', node: 'main' }))
     assert.equal(messages[1], 'mock-pty-ready')
     assert.equal(attachedCount, 1)
 
@@ -242,6 +298,160 @@ test('WebSocket terminal enforces Origin allowlist, first-frame auth, and single
       headers: { Authorization: `Bearer ${token}` },
     })
     assert.equal(delRes.status, 200)
+  } finally {
+    await app.close()
+  }
+})
+
+test('DockerTopologyRuntime rejects disallowed capabilities fail-closed before touching Docker', async () => {
+  const runtime = new DockerTopologyRuntime()
+  await assert.rejects(
+    () =>
+      runtime.spawnTopology({
+        sessionId: 'cap-test',
+        nodes: [
+          {
+            id: 'r1',
+            label: 'Router 1',
+            role: 'router',
+            image: 'academy-lab-frr:latest',
+            capabilities: ['NET_ADMIN', 'SYS_ADMIN'],
+          },
+        ],
+        links: [],
+        pidsLimit: 64,
+      }),
+    /Disallowed capability/
+  )
+})
+
+test('Phase 4B topology sessions enforce topology quota, per-node checkpoints, node switching, and clean teardown', async () => {
+  const runtime = createMockRuntime()
+  const topoRuntime = createMockTopologyRuntime()
+  const attachedContainers: string[] = []
+
+  const { app } = await buildServer({
+    config: TEST_CONFIG,
+    runtime,
+    topologyRuntime: topoRuntime,
+    logger: false,
+    attachTerminal: ({ containerId, socket }) => {
+      attachedContainers.push(containerId)
+      socket.send(`attached:${containerId}`)
+    },
+  })
+
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const addr = app.server.address()
+  assert.ok(addr && typeof addr === 'object')
+  const baseUrl = `http://127.0.0.1:${addr.port}`
+  const wsBase = `ws://127.0.0.1:${addr.port}`
+
+  try {
+    // 1. Launch 4-node OSPF topology
+    const r1 = await fetch(`${baseUrl}/v1/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.1' },
+      body: JSON.stringify({ scenarioId: 'ospf-dual-router-lab' }),
+    })
+    assert.equal(r1.status, 201)
+    const body = (await r1.json()) as {
+      sessionId: string
+      mode: string
+      token: string
+      wsPath: string
+      nodes: Array<{ id: string; wsPath: string }>
+      links: Array<{ id: string }>
+    }
+    assert.equal(body.mode, 'topology')
+    assert.equal(body.nodes.length, 4)
+    assert.equal(body.links.length, 3)
+    assert.equal(body.wsPath, `/v1/sessions/${body.sessionId}/nodes/r1/terminal`)
+    assert.equal(body.wsPath.includes('token'), false)
+
+    // 2. Second topology user blocked by maxTopologySessions=1 (503)
+    const r2 = await fetch(`${baseUrl}/v1/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.2' },
+      body: JSON.stringify({ scenarioId: 'bgp-dual-as-peering' }),
+    })
+    assert.equal(r2.status, 503)
+
+    // 3. Unknown node ID and prototype property names rejected with 4404
+    for (const badId of ['nonexistent', 'constructor', 'toString']) {
+      const badNodeCode = await new Promise<number>((resolve) => {
+        const ws = new WebSocket(`${wsBase}/v1/sessions/${body.sessionId}/nodes/${badId}/terminal`, {
+          headers: { Origin: 'http://localhost:3000' },
+        })
+        ws.on('close', (code) => resolve(code))
+      })
+      assert.equal(badNodeCode, 4404)
+    }
+
+    // 4. Attach to r1 with first-frame auth
+    const wsR1 = new WebSocket(`${wsBase}${body.wsPath}`, {
+      headers: { Origin: 'http://localhost:3000' },
+    })
+    const r1Msgs: string[] = []
+    await new Promise<void>((resolve, reject) => {
+      wsR1.on('open', () => wsR1.send(JSON.stringify({ type: 'auth', token: body.token })))
+      wsR1.on('message', (data) => {
+        r1Msgs.push(data.toString('utf8'))
+        if (r1Msgs.length >= 2) resolve()
+      })
+      wsR1.on('error', reject)
+    })
+    assert.equal(r1Msgs[0], JSON.stringify({ type: 'auth_ok', node: 'r1' }))
+    assert.equal(r1Msgs[1], 'attached:mock-topo-1-r1')
+
+    // 5. Concurrent attach to pc1 while r1 is open rejected with 4409
+    const pc1Node = body.nodes.find((n) => n.id === 'pc1')!
+    const dupCode = await new Promise<number>((resolve) => {
+      const ws = new WebSocket(`${wsBase}${pc1Node.wsPath}`, {
+        headers: { Origin: 'http://localhost:3000' },
+      })
+      ws.on('close', (code) => resolve(code))
+    })
+    assert.equal(dupCode, 4409)
+
+    // 6. Close r1 and switch cleanly to pc1
+    await new Promise<void>((resolve) => {
+      wsR1.once('close', () => resolve())
+      wsR1.close()
+    })
+    const wsPc1 = new WebSocket(`${wsBase}${pc1Node.wsPath}`, {
+      headers: { Origin: 'http://localhost:3000' },
+    })
+    const pc1Msgs: string[] = []
+    await new Promise<void>((resolve, reject) => {
+      wsPc1.on('open', () => wsPc1.send(JSON.stringify({ type: 'auth', token: body.token })))
+      wsPc1.on('message', (data) => {
+        pc1Msgs.push(data.toString('utf8'))
+        if (pc1Msgs.length >= 2) resolve()
+      })
+      wsPc1.on('error', reject)
+    })
+    assert.equal(pc1Msgs[0], JSON.stringify({ type: 'auth_ok', node: 'pc1' }))
+    assert.equal(pc1Msgs[1], 'attached:mock-topo-1-pc1')
+
+    // 7. Verify checkpoints route to target nodes (r1 and pc1)
+    const verRes = await fetch(`${baseUrl}/v1/sessions/${body.sessionId}/verify`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${body.token}` },
+    })
+    assert.equal(verRes.status, 200)
+    assert.ok(topoRuntime.execCalls.some((c) => c.cid === 'mock-topo-1-r1'))
+    assert.ok(topoRuntime.execCalls.some((c) => c.cid === 'mock-topo-1-pc1'))
+
+    // 8. Destroy tears down all 4 containers and all 3 --internal networks
+    wsPc1.close()
+    const delRes = await fetch(`${baseUrl}/v1/sessions/${body.sessionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${body.token}` },
+    })
+    assert.equal(delRes.status, 200)
+    assert.equal(topoRuntime.destroyedContainers.length, 4)
+    assert.equal(topoRuntime.destroyedNetworks.length, 3)
   } finally {
     await app.close()
   }

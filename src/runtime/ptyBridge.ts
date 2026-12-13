@@ -4,6 +4,7 @@ import type { WebSocket } from 'ws'
 export interface BridgeOptions {
   containerId: string
   socket: WebSocket
+  user?: 'learner' | 'root'
   onActivity: () => void
   onClose?: () => void
 }
@@ -13,14 +14,20 @@ export interface BridgeOptions {
  * Uses `python3 -c 'import pty; pty.spawn("/bin/bash")'` inside the container so learners get a real PTY
  * with prompt, job control, arrow-key history, and clean line editing without needing native host node-pty.
  */
-export function attachContainerTerminal({ containerId, socket, onActivity, onClose }: BridgeOptions) {
+export function attachContainerTerminal({
+  containerId,
+  socket,
+  user = 'learner',
+  onActivity,
+  onClose,
+}: BridgeOptions) {
   const child = spawn(
     'docker',
     [
       'exec',
       '-i',
       '-e', 'TERM=xterm-256color',
-      '--user', 'learner',
+      '--user', user,
       containerId,
       'python3',
       '-c',

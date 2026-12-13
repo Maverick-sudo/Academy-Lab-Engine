@@ -6,6 +6,8 @@ import type {
   CheckpointVerificationResult,
   ContainerRuntime,
   LabSession,
+  SessionNodeInfo,
+  TopologyRuntime,
 } from './types.js'
 
 export class SessionQuotaError extends Error {
@@ -24,7 +26,8 @@ export class SessionManager {
   constructor(
     private readonly config: EngineConfig,
     private readonly runtime: ContainerRuntime,
-    private readonly scenarios: ScenarioRegistry
+    private readonly scenarios: ScenarioRegistry,
+    private readonly topologyRuntime?: TopologyRuntime
   ) {}
 
   startReaper(intervalMs = 15_000): void {
@@ -46,6 +49,10 @@ export class SessionManager {
     return Array.from(this.sessions.values()).filter((s) => s.status === 'ready' || s.status === 'booting')
   }
 
+  listActiveTopologies(): LabSession[] {
+    return this.listActive().filter((s) => s.mode === 'topology')
+  }
+
   get(sessionId: string): LabSession | undefined {
     return this.sessions.get(sessionId)
   }
@@ -64,12 +71,27 @@ export class SessionManager {
       throw new SessionQuotaError(`Unknown scenario: ${scenarioId}`, 404)
     }
 
+    const mode = scenario.mode === 'topology' ? 'topology' : 'single'
+
     const active = this.listActive()
     if (active.length >= this.config.maxGlobalSessions) {
       throw new SessionQuotaError(
         `Lab capacity reached (${this.config.maxGlobalSessions} concurrent sessions). Try again shortly.`,
         503
       )
+    }
+
+    if (mode === 'topology') {
+      const activeTopologies = active.filter((s) => s.mode === 'topology')
+      if (activeTopologies.length >= this.config.maxTopologySessions) {
+        throw new SessionQuotaError(
+          `Multi-node topology capacity reached (${this.config.maxTopologySessions} concurrent topologies). Try again shortly.`,
+          503
+        )
+      }
+      if (!this.topologyRuntime || !scenario.nodes || scenario.nodes.length === 0) {
+        throw new SessionQuotaError('Topology runtime is not available for this scenario.', 503)
+      }
     }
 
     const userActive = active.filter((s) => s.userId === userId)
@@ -80,7 +102,7 @@ export class SessionManager {
       )
     }
 
-    const id = crypto.randomBytes(8).toString('hex')
+    const id = crypto.randomBytes(16).toString('hex')
     const now = Date.now()
     const expiresAt = now + this.config.sessionTtlSeconds * 1000
 
@@ -88,8 +110,13 @@ export class SessionManager {
       id,
       userId,
       scenarioId,
+      mode,
       containerId: '',
       containerName: '',
+      nodes: {},
+      nodeOrder: [],
+      links: scenario.links || [],
+      networkIds: [],
       status: 'booting',
       createdAt: now,
       expiresAt,
@@ -98,18 +125,49 @@ export class SessionManager {
     this.sessions.set(id, session)
 
     try {
-      const { containerId, containerName } = await this.runtime.spawn({
-        sessionId: id,
-        image: scenario.image || this.config.defaultImage,
-        memoryLimit: this.config.memoryLimit,
-        cpuLimit: this.config.cpuLimit,
-        pidsLimit: this.config.pidsLimit,
-        networkMode: this.config.networkMode,
-        setupCommands: scenario.setupCommands,
-      })
+      if (mode === 'topology' && this.topologyRuntime && scenario.nodes) {
+        const spawned = await this.topologyRuntime.spawnTopology({
+          sessionId: id,
+          nodes: scenario.nodes,
+          links: scenario.links || [],
+          pidsLimit: this.config.pidsLimit,
+        })
+        const primaryNode = spawned.nodes[spawned.nodeOrder[0]]
+        session.nodes = spawned.nodes
+        session.nodeOrder = spawned.nodeOrder
+        session.networkIds = spawned.networkIds
+        session.containerId = primaryNode?.containerId || ''
+        session.containerName = primaryNode?.containerName || ''
+      } else {
+        const { containerId, containerName } = await this.runtime.spawn({
+          sessionId: id,
+          image: scenario.image || this.config.defaultImage,
+          memoryLimit: this.config.memoryLimit,
+          cpuLimit: this.config.cpuLimit,
+          pidsLimit: this.config.pidsLimit,
+          networkMode: this.config.networkMode,
+          setupCommands: scenario.setupCommands,
+        })
+        const mainNode: SessionNodeInfo = {
+          id: 'main',
+          label: 'Linux Sandbox',
+          role: 'host',
+          containerId,
+          containerName,
+          execUser: 'learner',
+        }
+        session.containerId = containerId
+        session.containerName = containerName
+        session.nodes = { main: mainNode }
+        session.nodeOrder = ['main']
+      }
 
-      session.containerId = containerId
-      session.containerName = containerName
+      // Guard against destroySession()/shutdownAll() running mid-spawn
+      if (this.sessions.get(id) !== session || session.status !== 'booting') {
+        await this.teardownSessionResources(session)
+        throw new SessionQuotaError('Session was cancelled during startup.', 409)
+      }
+
       session.status = 'ready'
       session.lastActivityAt = Date.now()
 
@@ -140,14 +198,36 @@ export class SessionManager {
     const results: CheckpointVerificationResult[] = []
 
     for (const cp of scenario.checkpoints) {
-      const { exitCode, output } = await this.runtime.execCommand(
-        session.containerId,
+      const targetNode = cp.node
+        ? Object.hasOwn(session.nodes, cp.node)
+          ? session.nodes[cp.node]
+          : undefined
+        : session.nodes[session.nodeOrder[0]]
+
+      if (!targetNode) {
+        results.push({
+          id: cp.id,
+          title: cp.title,
+          node: cp.node,
+          passed: false,
+          output: `Target node "${cp.node || 'primary'}" not found in session.`,
+        })
+        continue
+      }
+
+      const execRunner =
+        session.mode === 'topology' && this.topologyRuntime ? this.topologyRuntime : this.runtime
+
+      const { exitCode, output } = await execRunner.execCommand(
+        targetNode.containerId,
         cp.checkCommand,
-        8000
+        8000,
+        targetNode.execUser
       )
       results.push({
         id: cp.id,
         title: cp.title,
+        node: cp.node,
         passed: exitCode === 0,
         output: output.slice(0, 400),
       })
@@ -156,14 +236,25 @@ export class SessionManager {
     return results
   }
 
+  private async teardownSessionResources(session: LabSession): Promise<void> {
+    if (session.mode === 'topology' && this.topologyRuntime) {
+      const containerIds = session.nodeOrder
+        .map((id) => session.nodes[id]?.containerId)
+        .filter((cid): cid is string => Boolean(cid))
+      await this.topologyRuntime.destroyTopology(containerIds, session.networkIds)
+      return
+    }
+    if (session.containerId) {
+      await this.runtime.destroy(session.containerId)
+    }
+  }
+
   async destroySession(sessionId: string): Promise<boolean> {
     const session = this.sessions.get(sessionId)
     if (!session) return false
     session.status = 'terminated'
     this.sessions.delete(sessionId)
-    if (session.containerId) {
-      await this.runtime.destroy(session.containerId)
-    }
+    await this.teardownSessionResources(session)
     return true
   }
 
@@ -177,9 +268,7 @@ export class SessionManager {
       if (expired || idle) {
         session.status = 'expired'
         this.sessions.delete(session.id)
-        if (session.containerId) {
-          await this.runtime.destroy(session.containerId)
-        }
+        await this.teardownSessionResources(session)
         reaped++
       }
     }

@@ -1,0 +1,108 @@
+{
+  "id": "bgp-dual-as-peering",
+  "title": "eBGP Dual-AS Peering & Prefix Advertisement",
+  "description": "Establish an eBGP session between AS 65001 (r1) and AS 65002 (r2), advertise LAN prefixes, and verify end-to-end host reachability.",
+  "category": "networking",
+  "difficulty": "Advanced",
+  "estimatedMinutes": 35,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "r1",
+      "label": "Router 1 (AS 65001)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-frr/* /etc/frr/",
+        "zebra -u root -g root -d && bgpd -u root -g root -d && staticd -u root -g root -d",
+        "printf '# eBGP Dual-AS Lab (Router 1 - AS 65001)\\nTransit to r2: 10.10.0.2/29 (peer r2 at 10.10.0.3, AS 65002)\\nLAN to pc1:    172.16.1.1/24\\n\\nGoal:\\n  1. Configure `router bgp 65001` in `vtysh` with `no bgp ebgp-requires-policy`, neighbor 10.10.0.3 remote-as 65002, and advertise 172.16.1.0/24.\\n  2. Mirror on r2 (AS 65002, advertise 172.16.2.0/24).\\n  3. Verify `vtysh -c \"show bgp summary\"` and ping 172.16.2.10 from pc1.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "r2",
+      "label": "Router 2 (AS 65002)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-frr/* /etc/frr/",
+        "zebra -u root -g root -d && bgpd -u root -g root -d && staticd -u root -g root -d",
+        "printf '# eBGP Dual-AS Lab (Router 2 - AS 65002)\\nTransit to r1: 10.10.0.3/29 (peer r1 at 10.10.0.2, AS 65001)\\nLAN to pc2:    172.16.2.1/24\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc1",
+      "label": "PC1 (172.16.1.10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 172.16.1.1",
+        "printf '# PC1 (172.16.1.10/24, GW 172.16.1.1)\\nRun `ping -c 3 172.16.2.10` after eBGP converges.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc2",
+      "label": "PC2 (172.16.2.10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 172.16.2.1",
+        "printf '# PC2 (172.16.2.10/24, GW 172.16.2.1)\\nRun `ping -c 3 172.16.1.10` after eBGP converges.\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "ebgp-r1-r2",
+      "endpoints": ["r1", "r2"],
+      "subnet": "10.10.0.0/29",
+      "ips": { "r1": "10.10.0.2", "r2": "10.10.0.3" }
+    },
+    {
+      "id": "lan-as65001",
+      "endpoints": ["r1", "pc1"],
+      "subnet": "172.16.1.0/24",
+      "ips": { "r1": "172.16.1.1", "pc1": "172.16.1.10" }
+    },
+    {
+      "id": "lan-as65002",
+      "endpoints": ["r2", "pc2"],
+      "subnet": "172.16.2.0/24",
+      "ips": { "r2": "172.16.2.1", "pc2": "172.16.2.10" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "bgp-established-r1",
+      "node": "r1",
+      "title": "eBGP peer 10.10.0.3 Established on r1",
+      "description": "Verify r1 has an established eBGP session with AS 65002 (r2).",
+      "checkCommand": "vtysh -c 'show bgp ipv4 unicast summary json' | jq -e '.peers[\"10.10.0.3\"].state == \"Established\"'"
+    },
+    {
+      "id": "bgp-prefix-r1",
+      "node": "r1",
+      "title": "r1 installs 172.16.2.0/24 via BGP",
+      "description": "Verify AS 65002's LAN prefix is learned via BGP on r1.",
+      "checkCommand": "vtysh -c 'show ip route bgp' | grep -q '172.16.2.0/24'"
+    },
+    {
+      "id": "e2e-ping-bgp",
+      "node": "pc1",
+      "title": "End-to-end reachability (pc1 → pc2)",
+      "description": "Verify pc1 can ping pc2 at 172.16.2.10 across the eBGP link.",
+      "checkCommand": "ping -c 2 -W 2 172.16.2.10"
+    }
+  ]
+}

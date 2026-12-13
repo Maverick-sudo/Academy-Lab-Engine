@@ -4,6 +4,7 @@ export interface EngineConfig {
   allowedOrigins: string[]
   sessionTokenSecret: string
   maxGlobalSessions: number
+  maxTopologySessions: number
   maxSessionsPerUser: number
   sessionTtlSeconds: number
   sessionIdleSeconds: number
@@ -47,6 +48,7 @@ export function loadConfig(): EngineConfig {
     allowedOrigins,
     sessionTokenSecret: secret,
     maxGlobalSessions: parseIntEnv('MAX_GLOBAL_SESSIONS', 10, 1),
+    maxTopologySessions: parseIntEnv('MAX_TOPOLOGY_SESSIONS', 3, 1),
     maxSessionsPerUser: parseIntEnv('MAX_SESSIONS_PER_USER', 1, 1),
     sessionTtlSeconds: parseIntEnv('SESSION_TTL_SECONDS', 1800, 60),
     sessionIdleSeconds: parseIntEnv('SESSION_IDLE_SECONDS', 900, 60),

@@ -1,0 +1,108 @@
+{
+  "id": "ospf-dual-router-lab",
+  "title": "OSPF Area 0 Dual-Router Adjacency & End-to-End Routing",
+  "description": "Configure OSPFv2 Area 0 across two FRRouting routers (r1, r2) interconnecting two Alpine hosts (pc1, pc2) over isolated Layer-2 bridges.",
+  "category": "networking",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 30,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "r1",
+      "label": "Router 1 (FRR)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-frr/* /etc/frr/",
+        "zebra -u root -g root -d && ospfd -u root -g root -d && staticd -u root -g root -d",
+        "printf '# OSPF Area 0 Lab (Router 1)\\nInterfaces:\\n  Transit to r2: 10.0.12.2/29\\n  LAN to pc1:    192.168.10.1/24\\n\\nGoal:\\n  1. Run `vtysh` on r1 and r2 to enable `router ospf` and advertise 10.0.12.0/29 + LAN subnets in area 0.\\n  2. Verify `vtysh -c \"show ip ospf neighbor\"` reaches Full state.\\n  3. From pc1, ping pc2 (192.168.20.10).\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "r2",
+      "label": "Router 2 (FRR)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-frr/* /etc/frr/",
+        "zebra -u root -g root -d && ospfd -u root -g root -d && staticd -u root -g root -d",
+        "printf '# OSPF Area 0 Lab (Router 2)\\nInterfaces:\\n  Transit to r1: 10.0.12.3/29\\n  LAN to pc2:    192.168.20.1/24\\n\\nRun `vtysh` to configure `router ospf` for 10.0.12.0/29 and 192.168.20.0/24 in area 0.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc1",
+      "label": "PC1 (192.168.10.10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 192.168.10.1",
+        "printf '# PC1 Host (192.168.10.10/24, GW 192.168.10.1)\\nTest reachability to PC2 once OSPF converges: `ping -c 3 192.168.20.10`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc2",
+      "label": "PC2 (192.168.20.10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 192.168.20.1",
+        "printf '# PC2 Host (192.168.20.10/24, GW 192.168.20.1)\\nTest reachability to PC1 once OSPF converges: `ping -c 3 192.168.10.10`\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "transit-r1-r2",
+      "endpoints": ["r1", "r2"],
+      "subnet": "10.0.12.0/29",
+      "ips": { "r1": "10.0.12.2", "r2": "10.0.12.3" }
+    },
+    {
+      "id": "lan-r1-pc1",
+      "endpoints": ["r1", "pc1"],
+      "subnet": "192.168.10.0/24",
+      "ips": { "r1": "192.168.10.1", "pc1": "192.168.10.10" }
+    },
+    {
+      "id": "lan-r2-pc2",
+      "endpoints": ["r2", "pc2"],
+      "subnet": "192.168.20.0/24",
+      "ips": { "r2": "192.168.20.1", "pc2": "192.168.20.10" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "ospf-full-r1",
+      "node": "r1",
+      "title": "OSPF neighbor reaches Full state on r1",
+      "description": "Configure OSPFv2 Area 0 on r1 and r2 so r1 sees a Full adjacency.",
+      "checkCommand": "vtysh -c 'show ip ospf neighbor' | grep -qi 'Full'"
+    },
+    {
+      "id": "ospf-route-r1",
+      "node": "r1",
+      "title": "r1 learns 192.168.20.0/24 via OSPF",
+      "description": "Verify 192.168.20.0/24 is installed in r1's routing table via OSPF.",
+      "checkCommand": "vtysh -c 'show ip route ospf' | grep -q '192.168.20.0/24'"
+    },
+    {
+      "id": "e2e-ping-pc1-pc2",
+      "node": "pc1",
+      "title": "End-to-end ICMP reachability (pc1 → pc2)",
+      "description": "Verify pc1 can ping pc2 at 192.168.20.10 across the OSPF transit link.",
+      "checkCommand": "ping -c 2 -W 2 192.168.20.10"
+    }
+  ]
+}
