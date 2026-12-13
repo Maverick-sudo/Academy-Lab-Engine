@@ -28,6 +28,7 @@ RUN mkdir -p /usr/share/academy-frr /home/learner/workspace && \
     printf 'service integrated-vtysh-config\n' > /usr/share/academy-frr/vtysh.conf && \
     printf 'export PS1="\\u@\\h:\\w\\$ "\n' > /root/.bashrc
 
+RUN ln -sf /usr/lib/frr/zebra /usr/lib/frr/ospfd /usr/lib/frr/bgpd /usr/lib/frr/staticd /usr/local/sbin/
 ENV PATH="/usr/lib/frr:${PATH}"
 WORKDIR /home/learner/workspace
 
