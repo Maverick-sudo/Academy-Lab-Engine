@@ -138,6 +138,8 @@ export class DockerTopologyRuntime implements TopologyRuntime {
           '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=32m',
           '--tmpfs', '/home/learner/workspace:rw,nosuid,nodev,size=32m',
           '--tmpfs', '/etc/frr:rw,noexec,nosuid,nodev,size=8m',
+          '--tmpfs', '/lib/frr:rw,noexec,nosuid,nodev,size=8m',
+          '--tmpfs', '/var/lib/frr:rw,noexec,nosuid,nodev,size=8m',
           '--tmpfs', '/var/run/frr:rw,noexec,nosuid,nodev,size=16m',
           '--tmpfs', '/var/tmp/frr:rw,noexec,nosuid,nodev,size=16m',
           '--memory', memLimit,
