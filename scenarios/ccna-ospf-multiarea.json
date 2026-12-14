@@ -1,0 +1,128 @@
+{
+  "id": "ccna-ospf-multiarea",
+  "title": "CCNA: OSPFv2 Adjacencies & Multi-Area Routing",
+  "description": "Configure OSPFv2 across Area 1 (r1-r2) and backbone Area 0 (r2-r3) using BIRD 2, verify Full neighbor adjacencies on the ABR (r2), and confirm end-to-end reachability between pc1 and pc2.",
+  "category": "networking",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 30,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "r1",
+      "label": "R1 (Area 1)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# CCNA Multi-Area OSPFv2 (R1 - Area 1)\\nInterfaces: LAN 192.168.1.1/24, Transit to r2 10.0.12.2/29\\nConfigure router id 1.1.1.1 and OSPFv2 Area 1 in /etc/bird/bird.conf, then run `birdc -s /var/run/bird/bird.ctl configure`.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "r2",
+      "label": "R2 (ABR Area 0/1)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# CCNA Multi-Area OSPFv2 (R2 - ABR)\\nArea 1 transit to r1: 10.0.12.3/29\\nArea 0 transit to r3: 10.0.23.2/29\\nConfigure router id 2.2.2.2 with Area 0 and Area 1 in /etc/bird/bird.conf.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "r3",
+      "label": "R3 (Area 0)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "cp /usr/share/academy-bird/bird.conf /etc/bird/bird.conf",
+        "bird -c /etc/bird/bird.conf -s /var/run/bird/bird.ctl",
+        "printf '# CCNA Multi-Area OSPFv2 (R3 - Area 0)\\nInterfaces: Transit to r2 10.0.23.3/29, LAN 192.168.3.1/24\\nConfigure router id 3.3.3.3 and OSPFv2 Area 0 in /etc/bird/bird.conf.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc1",
+      "label": "PC1 (Area 1 LAN)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 192.168.1.1",
+        "printf '# PC1 (192.168.1.10/24, GW 192.168.1.1)\\nTest reachability to PC2 once OSPF converges: `ping -c 3 192.168.3.10`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc2",
+      "label": "PC2 (Area 0 LAN)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 192.168.3.1",
+        "printf '# PC2 (192.168.3.10/24, GW 192.168.3.1)\\nTest reachability to PC1 once OSPF converges: `ping -c 3 192.168.1.10`\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "lan-r1-pc1",
+      "endpoints": ["r1", "pc1"],
+      "subnet": "192.168.1.0/24",
+      "ips": { "r1": "192.168.1.1", "pc1": "192.168.1.10" }
+    },
+    {
+      "id": "transit-r1-r2",
+      "endpoints": ["r1", "r2"],
+      "subnet": "10.0.12.0/29",
+      "ips": { "r1": "10.0.12.2", "r2": "10.0.12.3" }
+    },
+    {
+      "id": "transit-r2-r3",
+      "endpoints": ["r2", "r3"],
+      "subnet": "10.0.23.0/29",
+      "ips": { "r2": "10.0.23.2", "r3": "10.0.23.3" }
+    },
+    {
+      "id": "lan-r3-pc2",
+      "endpoints": ["r3", "pc2"],
+      "subnet": "192.168.3.0/24",
+      "ips": { "r3": "192.168.3.1", "pc2": "192.168.3.10" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "ospf-abr-full",
+      "node": "r2",
+      "title": "ABR (r2) reaches Full OSPF adjacency",
+      "description": "Verify r2 sees Full OSPFv2 neighbors across Area 1 and Area 0.",
+      "checkCommand": "birdc -s /var/run/bird/bird.ctl show ospf neighbors | grep -qi 'Full'"
+    },
+    {
+      "id": "ospf-interarea-route-r1",
+      "node": "r1",
+      "title": "r1 learns 192.168.3.0/24 via OSPF",
+      "description": "Verify 192.168.3.0/24 is installed in r1's routing table.",
+      "checkCommand": "ip route show | grep -q '192.168.3.0/24'"
+    },
+    {
+      "id": "ospf-e2e-ping",
+      "node": "pc1",
+      "title": "End-to-end reachability (pc1 → pc2)",
+      "description": "Verify pc1 (192.168.1.10) can ping pc2 (192.168.3.10) across Area 1 and Area 0.",
+      "checkCommand": "ping -c 2 -W 2 192.168.3.10"
+    }
+  ]
+}

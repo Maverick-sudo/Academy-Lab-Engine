@@ -1,0 +1,94 @@
+{
+  "id": "ccna-vlan-trunking",
+  "title": "CCNA: VLANs & 802.1Q Trunking",
+  "description": "Configure 802.1Q VLAN 10 tagged subinterfaces across sw1 and sw2, resolve a native VLAN mismatch, and verify end-to-end Layer 2 reachability between pc1 and pc2.",
+  "category": "networking",
+  "difficulty": "Beginner",
+  "estimatedMinutes": 20,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "sw1",
+      "label": "SW1 (802.1Q Switch)",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add link eth0 name eth0.99 type vlan id 99 && ip addr add 192.168.99.11/24 dev eth0.99 && ip link set eth0.99 up",
+        "printf '# CCNA VLAN & 802.1Q Trunking (SW1)\\nTrunk link: eth0 (VLAN 99 management: 192.168.99.11/24)\\n\\nGoal:\\n  1. Create VLAN 10 subinterface on sw1: `ip link add link eth0 name eth0.10 type vlan id 10 && ip addr add 10.10.10.1/24 dev eth0.10 && ip link set eth0.10 up`\\n  2. Verify VLAN 10 trunking to sw2 (10.10.10.2) and pc1/pc2 reachability.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "sw2",
+      "label": "SW2 (802.1Q Switch)",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add link eth0 name eth0.99 type vlan id 99 && ip addr add 192.168.99.12/24 dev eth0.99 && ip link set eth0.99 up",
+        "printf '# CCNA VLAN & 802.16Q Trunking (SW2)\\nTrunk link: eth0 (VLAN 99 management: 192.168.99.12/24)\\n\\nGoal:\\n  1. Create VLAN 10 subinterface on sw2: `ip link add link eth0 name eth0.10 type vlan id 10 && ip addr add 10.10.10.2/24 dev eth0.10 && ip link set eth0.10 up`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc1",
+      "label": "PC1 (VLAN 10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add link eth0 name eth0.10 type vlan id 10 && ip addr add 10.10.10.11/24 dev eth0.10 && ip link set eth0.10 up",
+        "printf '# PC1 (VLAN 10: 10.10.10.11/24)\\nTest L2 VLAN 10 reachability to PC2: `ping -c 3 10.10.10.12`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc2",
+      "label": "PC2 (VLAN 10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add link eth0 name eth0.10 type vlan id 10 && ip addr add 10.10.10.12/24 dev eth0.10 && ip link set eth0.10 up",
+        "printf '# PC2 (VLAN 10: 10.10.10.12/24)\\nTest L2 VLAN 10 reachability to PC1: `ping -c 3 10.10.10.11`\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "vlan-trunk-l2",
+      "endpoints": ["sw1", "sw2", "pc1", "pc2"],
+      "subnet": "10.99.10.0/24",
+      "ips": { "sw1": "10.99.10.1", "sw2": "10.99.10.2", "pc1": "10.99.10.11", "pc2": "10.99.10.12" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "vlan10-sw1-up",
+      "node": "sw1",
+      "title": "VLAN 10 trunk subinterface (10.10.10.1/24) up on sw1",
+      "description": "Create and bring up eth0.10 with IP 10.10.10.1/24 on sw1.",
+      "checkCommand": "ip -br addr show dev eth0.10 | grep -q '10.10.10.1/24'"
+    },
+    {
+      "id": "vlan10-sw2-up",
+      "node": "sw2",
+      "title": "VLAN 10 trunk subinterface (10.10.10.2/24) up on sw2",
+      "description": "Create and bring up eth0.10 with IP 10.10.10.2/24 on sw2.",
+      "checkCommand": "ip -br addr show dev eth0.10 | grep -q '10.10.10.2/24'"
+    },
+    {
+      "id": "vlan10-pc1-pc2-ping",
+      "node": "pc1",
+      "title": "VLAN 10 reachability (pc1 → pc2)",
+      "description": "Verify pc1 (10.10.10.11) can ping pc2 (10.10.10.12) across the 802.1Q VLAN 10 segment.",
+      "checkCommand": "ping -c 2 -W 2 10.10.10.12"
+    }
+  ]
+}

@@ -192,6 +192,31 @@ test('ScenarioRegistry loads bundled Phase 4A, 4B, and 4C scenarios', () => {
   assert.equal(registry.get('sec-network-pivoting')?.mode, 'microvm')
 })
 
+test('ScenarioRegistry loads all 6 protocol-split CCNA topology scenarios', () => {
+  const registry = new ScenarioRegistry(scenariosDir)
+  const ccnaIds = [
+    'ccna-vlan-trunking',
+    'ccna-stp-etherchannel',
+    'ccna-intervlan-hsrp',
+    'ccna-ospf-multiarea',
+    'ccna-nat-pat',
+    'ccna-acl-hardening',
+  ]
+  for (const id of ccnaIds) {
+    const sc = registry.get(id)
+    assert.ok(sc, `Missing CCNA scenario: ${id}`)
+    assert.equal(sc.mode, 'topology')
+    assert.ok(sc.nodes && sc.nodes.length >= 3, `${id} should have >= 3 nodes`)
+    assert.ok(sc.links && sc.links.length >= 1, `${id} should have >= 1 link`)
+    assert.ok(sc.checkpoints.length >= 2, `${id} should have >= 2 checkpoints`)
+    for (const node of sc.nodes) {
+      for (const cap of node.capabilities || []) {
+        assert.ok(cap === 'NET_ADMIN' || cap === 'NET_RAW', `Unexpected capability ${cap} on ${id}/${node.id}`)
+      }
+    }
+  }
+})
+
 test('SessionManager enforces per-user & global quotas, verifies checkpoints, and reaps expired sessions', async () => {
   const runtime = createMockRuntime()
   const registry = new ScenarioRegistry(scenariosDir)

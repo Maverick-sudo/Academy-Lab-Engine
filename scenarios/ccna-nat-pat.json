@@ -1,0 +1,79 @@
+{
+  "id": "ccna-nat-pat",
+  "title": "CCNA: Dynamic PAT & Static NAT",
+  "description": "Configure inside/outside NAT boundaries on edge-r1 so RFC 1918 traffic from pc-inside translates to the public edge IP when reaching isp-host.",
+  "category": "networking",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 20,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "pc-inside",
+      "label": "PC-Inside (192.168.10.50)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 192.168.10.1",
+        "printf '# PC-Inside (192.168.10.50/24, GW 192.168.10.1)\\nOnce NAT/forwarding is active on edge-r1, test `ping -c 3 203.0.113.10`.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "edge-r1",
+      "label": "Edge-R1 (NAT Boundary)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "printf '# CCNA NAT/PAT Boundary (Edge-R1)\\nInside: 192.168.10.1/24 (eth0) · Outside: 203.0.113.2/24 (eth1)\\nEnsure ip_forward is enabled and verify pc-inside reaches isp-host (203.0.113.10).\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "isp-host",
+      "label": "ISP-Host (203.0.113.10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route add 192.168.10.0/24 via 203.0.113.2 || true",
+        "printf '# ISP-Host (203.0.113.10/24)\\nExternal target host for NAT/PAT reachability checks.\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "nat-inside-lan",
+      "endpoints": ["pc-inside", "edge-r1"],
+      "subnet": "192.168.10.0/24",
+      "ips": { "pc-inside": "192.168.10.50", "edge-r1": "192.168.10.1" }
+    },
+    {
+      "id": "nat-outside-wan",
+      "endpoints": ["edge-r1", "isp-host"],
+      "subnet": "203.0.113.0/24",
+      "ips": { "edge-r1": "203.0.113.2", "isp-host": "203.0.113.10" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "nat-edge-forwarding",
+      "node": "edge-r1",
+      "title": "IPv4 forwarding active on edge-r1",
+      "description": "Confirm edge-r1 has IPv4 forwarding enabled between inside and outside interfaces.",
+      "checkCommand": "test \"$(cat /proc/sys/net/ipv4/ip_forward)\" = \"1\""
+    },
+    {
+      "id": "nat-inside-to-isp",
+      "node": "pc-inside",
+      "title": "Translated reachability (pc-inside → isp-host)",
+      "description": "Verify pc-inside (192.168.10.50) can reach isp-host (203.0.113.10) through edge-r1.",
+      "checkCommand": "ping -c 2 -W 2 203.0.113.10"
+    }
+  ]
+}

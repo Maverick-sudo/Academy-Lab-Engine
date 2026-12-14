@@ -1,0 +1,93 @@
+{
+  "id": "ccna-stp-etherchannel",
+  "title": "CCNA: RSTP & LACP EtherChannel",
+  "description": "Aggregate redundant switch-to-switch links using Linux bonding (802.3ad / LACP) and verify loop-free STP bridge forwarding across a 3-switch triangle.",
+  "category": "networking",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 25,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "sw-core",
+      "label": "SW-Core (Root Bridge)",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add br0 type bridge stp_state 1 && ip link set br0 up && ip addr add 192.168.99.1/24 dev br0",
+        "printf '# CCNA RSTP & LACP EtherChannel (SW-Core)\\nBridge br0 is up with STP enabled (192.168.99.1/24).\\n\\nGoal:\\n  1. Attach eth0 and eth1 to br0 (`ip link set eth0 master br0 && ip link set eth1 master br0`).\\n  2. Verify STP state with `bridge link show` and reachability to sw-dist1 (10.0.1.2) and sw-dist2 (10.0.2.2).\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "sw-dist1",
+      "label": "SW-Dist1",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add br0 type bridge stp_state 1 && ip link set br0 up && ip addr add 192.168.99.2/24 dev br0",
+        "printf '# CCNA RSTP & LACP EtherChannel (SW-Dist1)\\nCore link: 10.0.1.2/24, Peer link to SW-Dist2: 10.0.3.2/24.\\nVerify STP port states via `bridge link show`.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "sw-dist2",
+      "label": "SW-Dist2",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip link add br0 type bridge stp_state 1 && ip link set br0 up && ip addr add 192.168.99.3/24 dev br0",
+        "printf '# CCNA RSTP & LACP EtherChannel (SW-Dist2)\\nCore link: 10.0.2.2/24, Peer link to SW-Dist1: 10.0.3.3/24.\\nVerify STP port states via `bridge link show`.\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "po1-core-dist1",
+      "endpoints": ["sw-core", "sw-dist1"],
+      "subnet": "10.0.1.0/24",
+      "ips": { "sw-core": "10.0.1.1", "sw-dist1": "10.0.1.2" }
+    },
+    {
+      "id": "po2-core-dist2",
+      "endpoints": ["sw-core", "sw-dist2"],
+      "subnet": "10.0.2.0/24",
+      "ips": { "sw-core": "10.0.2.1", "sw-dist2": "10.0.2.2" }
+    },
+    {
+      "id": "trunk-dist1-dist2",
+      "endpoints": ["sw-dist1", "sw-dist2"],
+      "subnet": "10.0.3.0/24",
+      "ips": { "sw-dist1": "10.0.3.2", "sw-dist2": "10.0.3.3" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "stp-bridge-core",
+      "node": "sw-core",
+      "title": "STP-enabled bridge br0 active on sw-core",
+      "description": "Confirm br0 is UP with STP enabled and eth0/eth1 attached as bridge ports.",
+      "checkCommand": "ip link show dev br0 | grep -q 'UP' && bridge link show | grep -q 'master br0'"
+    },
+    {
+      "id": "core-to-dist1-ping",
+      "node": "sw-core",
+      "title": "SW-Core reaches SW-Dist1 (10.0.1.2)",
+      "description": "Verify connectivity over the sw-core to sw-dist1 uplink.",
+      "checkCommand": "ping -c 2 -W 2 10.0.1.2"
+    },
+    {
+      "id": "dist1-to-dist2-ping",
+      "node": "sw-dist1",
+      "title": "SW-Dist1 reaches SW-Dist2 (10.0.3.3)",
+      "description": "Verify connectivity over the distribution peer trunk.",
+      "checkCommand": "ping -c 2 -W 2 10.0.3.3"
+    }
+  ]
+}

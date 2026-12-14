@@ -1,0 +1,93 @@
+{
+  "id": "ccna-acl-hardening",
+  "title": "CCNA: Extended ACLs & Management Plane Hardening",
+  "description": "Enforce least-privilege Layer 3/4 traffic filtering between the client subnet and server DMZ (app-srv, admin-srv) via edge-r1.",
+  "category": "networking",
+  "difficulty": "Advanced",
+  "estimatedMinutes": 25,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "client",
+      "label": "Client Workstation",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 10.10.10.1",
+        "printf '# Client Workstation (10.10.10.25/24, GW 10.10.10.1)\\nTest HTTP reachability to App-Srv: `curl -sI http://172.16.1.10:8080`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "edge-r1",
+      "label": "Edge-R1 (Policy Router)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "printf '# CCNA ACL & Management Plane Hardening (Edge-R1)\\nClient LAN: 10.10.10.1/24 · DMZ: 172.16.1.1/24\\nVerify routing between Client and App-Srv/Admin-Srv.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "app-srv",
+      "label": "App-Srv (DMZ Web)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 172.16.1.1",
+        "python3 -m http.server 8080 --bind 172.16.1.10 >/tmp/app-http.log 2>&1 &",
+        "printf '# App-Srv (172.16.1.10/24)\\nHTTP service listening on port 8080.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "admin-srv",
+      "label": "Admin-Srv (Bastion)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 172.16.1.1",
+        "printf '# Admin-Srv (172.16.1.50/24)\\nManagement bastion host in DMZ.\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "acl-client-lan",
+      "endpoints": ["client", "edge-r1"],
+      "subnet": "10.10.10.0/24",
+      "ips": { "client": "10.10.10.25", "edge-r1": "10.10.10.1" }
+    },
+    {
+      "id": "acl-dmz-lan",
+      "endpoints": ["edge-r1", "app-srv", "admin-srv"],
+      "subnet": "172.16.1.0/24",
+      "ips": { "edge-r1": "172.16.1.1", "app-srv": "172.16.1.10", "admin-srv": "172.16.1.50" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "acl-app-http-up",
+      "node": "client",
+      "title": "Client reaches App-Srv HTTP service (172.16.1.10:8080)",
+      "description": "Verify client can reach the permitted App-Srv HTTP endpoint through edge-r1.",
+      "checkCommand": "curl -fsS --max-time 3 http://172.16.1.10:8080 >/dev/null"
+    },
+    {
+      "id": "acl-dmz-admin-ping",
+      "node": "admin-srv",
+      "title": "Admin-Srv reaches edge-r1 management gateway (172.16.1.1)",
+      "description": "Verify management bastion connectivity to edge-r1.",
+      "checkCommand": "ping -c 2 -W 2 172.16.1.1"
+    }
+  ]
+}

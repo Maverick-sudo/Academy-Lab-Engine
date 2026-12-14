@@ -1,0 +1,103 @@
+{
+  "id": "ccna-intervlan-hsrp",
+  "title": "CCNA: Inter-VLAN SVIs & First-Hop Redundancy",
+  "description": "Configure inter-VLAN routing on redundant distribution switches (dsw-r3, dsw-r4) and verify first-hop gateway reachability for VLAN 10 and VLAN 20 hosts.",
+  "category": "networking",
+  "difficulty": "Intermediate",
+  "estimatedMinutes": 25,
+  "mode": "topology",
+  "nodes": [
+    {
+      "id": "dsw-r3",
+      "label": "DSW-R3 (Primary L3)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "printf '# CCNA Inter-VLAN SVIs & FHRP (DSW-R3)\\nGoal:\\n  1. Verify IPv4 forwarding is enabled (`sysctl net.ipv4.ip_forward=1`).\\n  2. Configure secondary VIP 10.10.10.1/24 on the VLAN 10 interface (`ip addr add 10.10.10.1/24 dev eth0`) so pc1 reaches pc2.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "dsw-r4",
+      "label": "DSW-R4 (Standby L3)",
+      "role": "router",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "128m",
+      "cpuLimit": "0.25",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "printf '# CCNA Inter-VLAN SVIs & FHRP (DSW-R4)\\nStandby distribution router for VLAN 10 (10.10.10.3/24) and VLAN 20 (10.10.20.3/24).\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "asw-1",
+      "label": "ASW-1 (Access Switch)",
+      "role": "switch",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "printf '# ASW-1 Access Switch\\nUplinks to DSW-R3 and DSW-R4.\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc1",
+      "label": "PC1 (VLAN 10)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 10.10.10.1",
+        "printf '# PC1 (10.10.10.11/24, GW 10.10.10.1)\\nVerify inter-VLAN ping to PC2: `ping -c 3 10.10.20.11`\\n' > /home/learner/workspace/README.txt"
+      ]
+    },
+    {
+      "id": "pc2",
+      "label": "PC2 (VLAN 20)",
+      "role": "host",
+      "image": "academy-lab-frr:latest",
+      "memoryLimit": "96m",
+      "cpuLimit": "0.2",
+      "capabilities": ["NET_ADMIN", "NET_RAW"],
+      "setupCommands": [
+        "ip route replace default via 10.10.20.2",
+        "printf '# PC2 (10.10.20.11/24, GW 10.10.20.2)\\nVerify inter-VLAN ping to PC1: `ping -c 3 10.10.10.11`\\n' > /home/learner/workspace/README.txt"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "vlan10-access",
+      "endpoints": ["dsw-r3", "dsw-r4", "asw-1", "pc1"],
+      "subnet": "10.10.10.0/24",
+      "ips": { "dsw-r3": "10.10.10.2", "dsw-r4": "10.10.10.3", "asw-1": "10.10.10.4", "pc1": "10.10.10.11" }
+    },
+    {
+      "id": "vlan20-access",
+      "endpoints": ["dsw-r3", "dsw-r4", "pc2"],
+      "subnet": "10.10.20.0/24",
+      "ips": { "dsw-r3": "10.10.20.2", "dsw-r4": "10.10.20.3", "pc2": "10.10.20.11" }
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "hsrp-vip-r3",
+      "node": "dsw-r3",
+      "title": "Virtual gateway VIP 10.10.10.1/24 active on dsw-r3",
+      "description": "Bind the FHRP virtual gateway IP 10.10.10.1/24 on dsw-r3's VLAN 10 interface.",
+      "checkCommand": "ip -br addr show | grep -q '10.10.10.1/24'"
+    },
+    {
+      "id": "intervlan-pc1-pc2",
+      "node": "pc1",
+      "title": "Inter-VLAN reachability (pc1 → pc2)",
+      "description": "Verify pc1 (10.10.10.11) can ping pc2 (10.10.20.11) via dsw-r3.",
+      "checkCommand": "ping -c 2 -W 2 10.10.20.11"
+    }
+  ]
+}
